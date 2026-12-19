@@ -1,0 +1,639 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Португальский pt-BR</title>
+<meta name="claude:search" content="Личный тренажёр португальского для бразильского варианта: карточки по темам (числа, глаголы, существительные, прилагательные), картинки, переворот, озвучка, спряжение, редактируемые ассоциации, свайпы и библиотека фраз.">
+<style>
+  :root {
+    --bg: #f4f1ea;
+    --surface: #fffdf9;
+    --ink: #1c1b18;
+    --muted: #7d786c;
+    --accent: #0f7a52;
+    --accent-2: #34a878;
+    --accent-soft: #e4f2ea;
+    --line: #e7e2d6;
+    --shadow-sm: 0 1px 2px rgba(40, 30, 10, .06);
+    --shadow: 0 1px 2px rgba(40, 30, 10, .06), 0 10px 28px rgba(40, 30, 10, .08);
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; }
+  body {
+    font-family: -apple-system, "SF Pro Text", "Segoe UI", Roboto, system-ui, sans-serif;
+    background: var(--bg);
+    color: var(--ink);
+    -webkit-font-smoothing: antialiased;
+    -webkit-tap-highlight-color: transparent;
+  }
+  .app {
+    max-width: 520px; margin: 0 auto; height: 100vh; height: 100dvh;
+    display: flex; flex-direction: column; gap: 6px;
+    padding: calc(env(safe-area-inset-top) + 10px) 16px calc(env(safe-area-inset-bottom) + 12px);
+  }
+  .topbar { display: flex; align-items: center; gap: 10px; min-height: 40px; }
+  .topbar .ttl { flex: 1; font-size: 17px; font-weight: 650; letter-spacing: -.1px; text-align: center; }
+  .topbar #back { min-width: 0; padding: 8px 14px; font-size: 15px; }
+
+  button {
+    font: inherit; color: var(--ink); cursor: pointer;
+    padding: 11px 14px; border: 1px solid var(--line); border-radius: 14px;
+    background: var(--surface); box-shadow: var(--shadow-sm);
+    transition: transform .12s ease, box-shadow .2s ease, background .2s ease;
+  }
+  button:active { transform: scale(.97); }
+  button.primary {
+    background: linear-gradient(180deg, var(--accent-2), var(--accent));
+    color: #fff; border-color: transparent;
+    box-shadow: 0 6px 16px rgba(15, 122, 82, .28);
+  }
+  .row { display: flex; gap: 8px; }
+  .row > * { flex: 1; }
+
+  .view {
+    display: none; flex: 1; min-height: 0; flex-direction: column; gap: 10px; padding-top: 6px;
+  }
+  .view.on { display: flex; animation: rise .28s ease-out; }
+  .view.menu { justify-content: center; gap: 14px; }
+  @keyframes rise { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+
+  .menu-btn {
+    width: 100%; display: flex; align-items: center; gap: 14px;
+    padding: 22px 20px; border-radius: 22px; font-size: 18px; font-weight: 600; text-align: left;
+    box-shadow: var(--shadow);
+  }
+  .menu-btn::before {
+    content: attr(data-ico); width: 52px; height: 52px; border-radius: 16px; flex: 0 0 52px;
+    display: grid; place-items: center; font-size: 26px; background: var(--accent-soft);
+  }
+
+  .scroll { overflow-y: auto; }
+  .grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 12px; overflow-y: auto; align-content: start; padding: 4px 2px 12px; }
+  .topic-tile {
+    display: flex; flex-direction: column; align-items: center; text-align: center;
+    padding: 20px 10px 18px; border-radius: 24px; box-shadow: var(--shadow);
+  }
+  .topic-tile .ico {
+    width: 60px; height: 60px; border-radius: 50%; display: grid; place-items: center;
+    font-size: 28px; background: var(--accent-soft); margin-bottom: 10px;
+  }
+  .topic-tile .nm { font-size: 15px; font-weight: 650; }
+  .topic-tile .cnt { font-size: 12.5px; color: var(--muted); margin-top: 4px; }
+
+  #sides {
+    background: #ebe6da; padding: 4px; border-radius: 16px; gap: 4px;
+  }
+  #sides button {
+    flex: 1; border: none; box-shadow: none; background: transparent; color: var(--muted);
+    font-size: 14px; padding: 9px 8px; border-radius: 12px;
+  }
+  #sides button.active { background: var(--surface); color: var(--ink); box-shadow: var(--shadow-sm); font-weight: 600; }
+
+  .bar { height: 6px; background: #e8e3d7; border-radius: 6px; overflow: hidden; }
+  #fill { height: 100%; width: 0; background: linear-gradient(90deg, var(--accent-2), var(--accent)); border-radius: 6px; transition: width .35s ease; }
+
+  .card {
+    flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column;
+    background: var(--surface); border: 1px solid var(--line); border-radius: 26px;
+    box-shadow: var(--shadow); overflow: hidden;
+    touch-action: none; user-select: none; -webkit-user-select: none; cursor: pointer;
+  }
+  .card * { touch-action: none; }
+  .pic {
+    flex: 0 0 40%; display: flex; align-items: center; justify-content: center;
+    font-size: clamp(64px, 14vh, 112px); line-height: 1;
+    background: radial-gradient(120% 90% at 50% 0%, #fbf8f1 0%, #efe9dc 100%);
+  }
+  .pic.num { font-size: clamp(56px, 12vh, 96px); font-weight: 750; color: var(--ink); }
+  .txt {
+    flex: 1 1 auto; min-height: 0; overflow: hidden;
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+    padding: 14px 20px 18px; text-align: center;
+  }
+  .word { display: inline-block; position: relative; max-width: 100%; font-size: 28px; font-weight: 650; letter-spacing: -.3px; line-height: 1.2; word-break: break-word; }
+  .spk {
+    flex: 0 0 auto; padding: 4px 8px; margin-left: 6px; font-size: 16px; border-radius: 10px;
+    background: var(--accent-soft); border: none; box-shadow: none; vertical-align: middle;
+  }
+  .spk-abs {
+    position: absolute; left: 100%; top: 50%; transform: translateY(-50%);
+    margin: 0 0 0 8px; padding: 6px 9px; font-size: 17px; white-space: nowrap;
+  }
+  .mini {
+    padding: 2px 8px; font-size: 13px; margin-left: 6px; vertical-align: middle;
+    background: transparent; border: 1px solid var(--line); border-radius: 10px; box-shadow: none;
+  }
+  .sub { color: var(--muted); font-size: 16px; margin-top: 8px; min-height: 1.5em; width: 100%; }
+  .sub .assoc {
+    display: inline-block; color: var(--accent); background: var(--accent-soft);
+    font-size: 15px; line-height: 1.45; padding: 8px 14px; border-radius: 14px; text-align: left;
+  }
+  .details { margin-top: 12px; font-size: 15px; line-height: 1.5; width: 100%; }
+  .details .ex { color: var(--muted); }
+  .details .conj {
+    color: var(--ink); background: #faf7f0; border: 1px solid var(--line);
+    border-radius: 14px; padding: 10px 12px; margin-top: 10px; font-size: 15.5px;
+  }
+  .ta {
+    width: 100%; min-height: 64px; font: inherit; padding: 10px 12px;
+    border: 1px solid var(--line); border-radius: 12px; background: #fff; color: var(--ink);
+  }
+  .sub .row { margin: 8px 0 0; }
+
+  .foot { display: flex; justify-content: space-between; align-items: center; gap: 8px; font-size: 13px; color: var(--muted); padding: 0 4px; }
+  .foot button { padding: 6px 12px; font-size: 13px; border-radius: 12px; background: transparent; box-shadow: none; color: var(--muted); }
+
+  .ph-item {
+    display: flex; align-items: center; gap: 12px;
+    background: var(--surface); border: 1px solid var(--line); border-radius: 20px;
+    padding: 14px 14px 14px 16px; margin-bottom: 10px; box-shadow: var(--shadow-sm);
+  }
+  .ph-text { flex: 1; min-width: 0; }
+  .ph-pt { font-weight: 650; font-size: 16.5px; letter-spacing: -.1px; }
+  .ph-tl { color: var(--muted); font-size: 13.5px; margin-top: 2px; }
+  .ph-tr { font-size: 15px; margin-top: 4px; }
+  .ph-item .spk {
+    margin: 0; width: 40px; height: 40px; padding: 0; border-radius: 50%;
+    display: grid; place-items: center; font-size: 16px; flex: 0 0 40px;
+  }
+  #topicDetail h2 { font-size: 18px; font-weight: 700; margin: 6px 4px 12px; letter-spacing: -.2px; }
+  .hidden { display: none !important; }
+
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before { animation: none !important; transition: none !important; }
+  }
+</style>
+</head>
+<body>
+<div class="app">
+  <div class="topbar">
+    <button id="back" class="hidden">← Назад</button>
+    <div class="ttl" id="ttl">Португальский</div>
+  </div>
+
+  <!-- Главное меню -->
+  <div id="vHome" class="view menu on">
+    <button class="menu-btn" id="goTopics" data-ico="🃏">Карточки</button>
+    <button class="menu-btn" id="goPhrases" data-ico="💬">Фразы по темам</button>
+  </div>
+
+  <!-- Выбор темы карточек -->
+  <div id="vTopics" class="view">
+    <div id="topicGrid" class="grid"></div>
+  </div>
+
+  <!-- Карточки -->
+  <div id="vCards" class="view">
+    <div class="row" id="sides">
+      <button id="sidePt">🇧🇷 Португальский</button>
+      <button id="sideRu">🇷🇺 Русский</button>
+    </div>
+    <div class="bar"><div id="fill"></div></div>
+    <div class="card" id="card">
+      <div class="pic" id="pic"></div>
+      <div class="txt">
+        <div class="word"><span id="word"></span><button id="wspk" class="spk spk-abs hidden" data-k="f">🔊</button></div>
+        <div class="sub" id="sub"></div>
+        <div class="details" id="details"></div>
+      </div>
+    </div>
+    <div class="row">
+      <button id="prev">← Назад</button>
+      <button id="learned" class="primary">↑ Выучил</button>
+      <button id="next">Дальше →</button>
+    </div>
+    <div class="foot">
+      <span id="counter"></span>
+      <button id="restore">Вернуть выученные</button>
+    </div>
+  </div>
+
+  <!-- Фразы: меню тем -->
+  <div id="vPhrases" class="view">
+    <div id="topicMenu" class="grid"></div>
+  </div>
+
+  <!-- Фразы: список одной темы -->
+  <div id="vPhraseTopic" class="view scroll">
+    <div id="topicDetail"></div>
+  </div>
+</div>
+
+<script>
+const TOPIC_ICONS = ['🛍️', '☕', '🏨', '🚌', '👋', '🗺️'];
+const DECK_ICONS = { numbers: '🔢', verbs: '🏃', nouns: '📦', adjs: '🎨', phrases: '💬' };
+const VIEWS = { home: 'vHome', topics: 'vTopics', cards: 'vCards', phrases: 'vPhrases', phraseTopic: 'vPhraseTopic' };
+
+let PICS = {};
+let TRANS = {};
+let CONJ = {};
+let PHRASES = [];
+let TOPICS = [];         // колоды по темам
+let phrasesBuilt = false;
+let phraseIdx = 0;
+let stage = 0;           // индекс текущей темы карточек
+let cards = [];
+let queue = [];
+let pos = 0;
+let flipped = false;
+let side = 'pt';         // лицевая сторона: 'pt' или 'ru'
+let editing = false;     // режим редактирования ассоциации
+let learned = new Set();
+let overrides = {};      // собственные ассоциации: ключ карточки -> текст
+let curAudio = null;
+let stack = ['home'];
+
+const $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const normKey = s => s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '');
+const pad2 = n => String(n).padStart(2, '0');
+const store = {
+  get(k, d) { try { const v = localStorage.getItem(k); return v === null ? d : JSON.parse(v); } catch (e) { return d; } },
+  set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} },
+};
+
+function keyOf(c) { return normKey(c.front); }
+function topicId() { return TOPICS[stage].id; }
+function picFor(c) { return PICS[normKey(c.front)] || '✨'; }
+function isNumber(p) { return /^\d+$/.test(p); }
+function translitOf(c) { return TRANS[keyOf(c)] || ''; }
+function conjOf(c) { return CONJ[keyOf(c)] || null; }
+function getAssoc(c) {
+  const o = overrides[keyOf(c)];
+  return o !== undefined ? o : c.assoc;
+}
+
+// Файлы озвучки: c.a — базовое имя записи слова, c.cj — спряжения
+function clipFor(c, kind) {
+  if (kind === 'conj') return c.cj ? `audio/${c.cj}.mp3` : null;
+  return c.a ? `audio/${c.a}_${kind}.mp3` : null;
+}
+
+function playClip(src) {
+  if (!src) return;
+  if (curAudio) { curAudio.pause(); curAudio = null; }
+  const a = new Audio(src);
+  curAudio = a;
+  a.play().catch(() => {});
+}
+
+// Авто-озвучка: слово при показе, пример при обороте (если на обороте португальский пример)
+function playCurrent() {
+  const c = queue[pos];
+  if (!c) return;
+  if (side === 'pt') { if (!flipped) playClip(clipFor(c, 'f')); return; }
+  playClip(clipFor(c, 'f'));
+}
+
+// ===== Навигация между экранами =====
+function titleOf(name) {
+  if (name === 'home') return 'Португальский';
+  if (name === 'topics') return 'Карточки';
+  if (name === 'cards') return TOPICS[stage] ? TOPICS[stage].title : '';
+  if (name === 'phrases') return 'Фразы по темам';
+  if (name === 'phraseTopic') return PHRASES[phraseIdx] ? PHRASES[phraseIdx].title : '';
+  return '';
+}
+
+function show(name) {
+  Object.values(VIEWS).forEach(id => $(id).classList.remove('on'));
+  $(VIEWS[name]).classList.add('on');
+  $('back').classList.toggle('hidden', name === 'home');
+  $('ttl').textContent = titleOf(name);
+}
+
+function go(name) { stack.push(name); show(name); }
+function back() {
+  if (stack.length > 1) { stack.pop(); show(stack[stack.length - 1]); }
+}
+$('back').onclick = back;
+
+// ===== Карточки =====
+function buildTopics() {
+  const g = $('topicGrid');
+  g.innerHTML = '';
+  TOPICS.forEach((t, i) => {
+    const b = document.createElement('button');
+    b.className = 'topic-tile';
+    b.innerHTML = `<span class="ico">${DECK_ICONS[t.id] || '📌'}</span><span class="nm">${esc(t.title)}</span><span class="cnt">${t.cards.length} карточек</span>`;
+    b.onclick = () => openCards(i);
+    g.appendChild(b);
+  });
+}
+
+function openCards(i) {
+  switchStage(i);
+  go('cards');
+}
+
+function buildSides() {
+  $('sidePt').className = side === 'pt' ? 'active' : '';
+  $('sideRu').className = side === 'ru' ? 'active' : '';
+}
+
+function saveLearned() { store.set('pt-learned-' + topicId(), [...learned]); }
+function saveOverrides() { store.set('pt-assoc-' + topicId(), overrides); }
+
+function rebuildQueue() {
+  queue = cards.filter(c => !learned.has(keyOf(c)));
+  if (pos >= queue.length) pos = 0;
+}
+
+function updateStats() {
+  const total = cards.length;
+  const done = cards.filter(c => learned.has(keyOf(c))).length;
+  const pct = total ? Math.round(done / total * 100) : 0;
+  $('fill').style.width = pct + '%';
+  return `выучено ${done} из ${total}`;
+}
+
+// Кнопка 🔊 стоит справа от слова и не сдвигает его с центра
+function setWord(text, withSpeaker) {
+  $('word').textContent = text;
+  $('wspk').classList.toggle('hidden', !withSpeaker);
+}
+
+// Пример с кнопкой 🔊 (на обороте, если португальский пример на экране)
+function exampleHtml(c, withSpeaker) {
+  if (!c.ex) return '';
+  const btn = withSpeaker ? ' <button class="spk" data-k="e">🔊</button>' : '';
+  return `<div class="ex">${c.ex}${btn}</div>`;
+}
+
+// Спряжение глагола (eu / você · ele / a gente / vocês · eles) с кнопкой 🔊
+function conjHtml(c) {
+  const f = conjOf(c);
+  if (!f) return '';
+  const text = `eu ${f[0]} · você ${f[1]} · a gente ${f[2]} · eles ${f[3]}`;
+  return `<div class="conj">${esc(text)} <button class="spk" data-k="conj">🔊</button></div>`;
+}
+
+// Ассоциация с маленькой кнопкой ✏️ рядом; в режиме правки — поле ввода
+function assocBlock(c) {
+  if (editing) {
+    return `<textarea id="assocText" class="ta">${esc(getAssoc(c))}</textarea>
+      <div class="row"><button class="primary" data-act="save">Сохранить</button><button data-act="reset">Исходная</button><button data-act="cancel">Отмена</button></div>`;
+  }
+  return `<div class="assoc">${esc(getAssoc(c))} <button class="mini" data-act="edit">✏️</button></div>`;
+}
+
+// Одинаковая раскладка на обеих лицевых сторонах:
+// главная строка — слово на языке, который сейчас лицевой;
+// строка под ним — транскрипция (на португальской стороне) или ассоциация (на русской);
+// ниже — пример и спряжение на обороте.
+function render() {
+  const stat = updateStats();
+  const c = queue[pos];
+  if (!c) {
+    $('pic').textContent = '🎉';
+    $('pic').className = 'pic';
+    setWord(cards.length ? 'Всё выучено в этом наборе' : 'Загрузка…', false);
+    $('sub').innerHTML = '';
+    $('details').innerHTML = '';
+    $('counter').textContent = stat;
+    return;
+  }
+  const p = picFor(c);
+  const num = isNumber(p);
+  $('pic').textContent = p;
+  $('pic').className = 'pic' + (num ? ' num' : '');
+  const translit = num ? '' : esc(translitOf(c));
+  const conj = num ? '' : conjHtml(c);
+  const ex = num ? '' : exampleHtml(c, true);
+
+  if (side === 'pt') {
+    if (!flipped) {
+      // лицевая: португальское слово, транскрипция, пример и спряжение
+      setWord(c.front, true);
+      $('sub').innerHTML = translit;
+      $('details').innerHTML = ex + conj;
+    } else {
+      // оборот: русское слово и ассоциация
+      setWord(c.tr, false);
+      $('sub').innerHTML = num ? '' : assocBlock(c);
+      $('details').innerHTML = '';
+    }
+  } else {
+    if (!flipped) {
+      // лицевая: русский перевод + ассоциация
+      setWord(c.tr, false);
+      $('sub').innerHTML = num ? '' : assocBlock(c);
+      $('details').innerHTML = '';
+    } else {
+      // оборот: португальское слово + транскрипция, ниже пример и спряжение
+      setWord(c.front, true);
+      $('sub').innerHTML = translit;
+      $('details').innerHTML = ex + conj;
+    }
+  }
+  $('counter').textContent = `${pos + 1} / ${queue.length} · ${stat}`;
+}
+
+function flip() {
+  const c = queue[pos];
+  if (!c) return;
+  flipped = !flipped;
+  render();
+  playCurrent();
+}
+
+function goTo(newPos) {
+  if (!queue.length) return;
+  pos = (newPos + queue.length) % queue.length;
+  flipped = false;
+  editing = false;
+  render();
+  playCurrent();
+}
+
+function next() { goTo(pos + 1); }
+function prev() { goTo(pos - 1); }
+
+function markLearned() {
+  const c = queue[pos];
+  if (!c) return;
+  learned.add(keyOf(c));
+  saveLearned();
+  flipped = false;
+  editing = false;
+  rebuildQueue();
+  render();
+  playCurrent();
+}
+
+// Действия кнопок ✏️ / Сохранить / Исходная / Отмена
+function handleAct(act) {
+  const c = queue[pos];
+  if (act === 'edit') {
+    editing = true;
+    render();
+    const t = $('assocText');
+    if (t) t.focus();
+    return;
+  }
+  if (c && act === 'save') {
+    overrides[keyOf(c)] = $('assocText').value.trim();
+    saveOverrides();
+  }
+  if (c && act === 'reset') {
+    delete overrides[keyOf(c)];
+    saveOverrides();
+  }
+  editing = false;
+  render();
+}
+
+// Кнопки 🔊 и действия — отдельно от жестов карточки
+document.addEventListener('click', e => {
+  const a = e.target.closest('[data-act]');
+  if (a) { e.stopPropagation(); return handleAct(a.dataset.act); }
+  const b = e.target.closest('.spk');
+  if (!b) return;
+  e.stopPropagation();
+  if (b.dataset.src) return playClip(b.dataset.src);
+  const c = queue[pos];
+  if (c) playClip(clipFor(c, b.dataset.k));
+});
+
+// Свайпы: тап — переворот, ← дальше, → назад, ↑ выучил
+const card = $('card');
+let drag = null;
+card.addEventListener('pointerdown', e => {
+  if (editing || e.target.closest('button, textarea, .spk')) return;
+  drag = { x: e.clientX, y: e.clientY, id: e.pointerId };
+  try { card.setPointerCapture(e.pointerId); } catch (err) {}
+});
+card.addEventListener('pointermove', e => {
+  if (!drag) return;
+  const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
+  card.style.transform = `translate(${dx}px, ${Math.min(dy, 0)}px) rotate(${dx / 25}deg)`;
+});
+function resetCard() { card.style.transition = ''; card.style.transform = ''; }
+card.addEventListener('pointerup', e => {
+  if (!drag) return;
+  const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
+  drag = null;
+  if (Math.abs(dx) < 10 && Math.abs(dy) < 10) { resetCard(); flip(); return; }
+  if (Math.abs(dx) > Math.abs(dy)) {
+    if (dx < -60) return swipeOut(-window.innerWidth, 0, next);
+    if (dx > 60) return swipeOut(window.innerWidth, 0, prev);
+  } else if (dy < -60) {
+    return swipeOut(0, -window.innerHeight, markLearned);
+  }
+  resetCard();
+});
+card.addEventListener('pointercancel', () => { drag = null; resetCard(); });
+
+function swipeOut(x, y, action) {
+  card.style.transition = 'transform .2s';
+  card.style.transform = `translate(${x}px, ${y}px)`;
+  setTimeout(() => {
+    card.style.transition = 'none';
+    card.style.transform = '';
+    action();
+    requestAnimationFrame(() => { card.style.transition = ''; });
+  }, 200);
+}
+
+function switchStage(i) {
+  stage = i;
+  cards = TOPICS[i] ? TOPICS[i].cards : [];
+  learned = new Set(store.get('pt-learned-' + topicId(), []));
+  overrides = store.get('pt-assoc-' + topicId(), {});
+  pos = 0;
+  flipped = false;
+  editing = false;
+  rebuildQueue();
+  render();
+}
+
+$('sidePt').onclick = () => { side = 'pt'; store.set('pt-side', side); buildSides(); flipped = false; editing = false; render(); playCurrent(); };
+$('sideRu').onclick = () => { side = 'ru'; store.set('pt-side', side); buildSides(); flipped = false; editing = false; render(); playCurrent(); };
+$('prev').onclick = prev;
+$('next').onclick = next;
+$('learned').onclick = markLearned;
+$('restore').onclick = () => {
+  learned = new Set();
+  saveLearned();
+  rebuildQueue();
+  pos = 0;
+  flipped = false;
+  editing = false;
+  render();
+};
+
+// ===== Фразы по темам =====
+function buildTopicMenu() {
+  const m = $('topicMenu');
+  m.innerHTML = '';
+  PHRASES.forEach((t, ti) => {
+    const b = document.createElement('button');
+    b.className = 'topic-tile';
+    b.innerHTML = `<span class="ico">${TOPIC_ICONS[ti] || '📌'}</span><span class="nm">${esc(t.title)}</span><span class="cnt">${t.items.length} фраз</span>`;
+    b.onclick = () => openPhraseTopic(ti);
+    m.appendChild(b);
+  });
+}
+
+function openPhraseTopic(ti) {
+  phraseIdx = ti;
+  const t = PHRASES[ti];
+  const d = $('topicDetail');
+  d.innerHTML = '';
+  const h = document.createElement('h2');
+  h.textContent = t.title;
+  d.appendChild(h);
+  t.items.forEach((it, ii) => {
+    const row = document.createElement('div');
+    row.className = 'ph-item';
+    row.innerHTML = `<div class="ph-text"><div class="ph-pt">${esc(it.pt)}</div><div class="ph-tl">${esc(it.tl)}</div><div class="ph-tr">${esc(it.tr)}</div></div><button class="spk" data-src="audio/ph_${pad2(ti + 1)}_${pad2(ii + 1)}.mp3">🔊</button>`;
+    d.appendChild(row);
+  });
+  $('vPhraseTopic').scrollTop = 0;
+  go('phraseTopic');
+}
+
+// ===== Главное меню =====
+$('goTopics').onclick = () => go('topics');
+$('goPhrases').onclick = () => {
+  if (!phrasesBuilt) { buildTopicMenu(); phrasesBuilt = true; }
+  go('phrases');
+};
+
+document.addEventListener('keydown', e => {
+  if (e.target.tagName === 'TEXTAREA') return;
+  if (stack[stack.length - 1] !== 'cards') return;
+  if (e.code === 'Space') { e.preventDefault(); flip(); }
+  if (e.key === 'ArrowLeft') next();
+  if (e.key === 'ArrowRight') prev();
+  if (e.key === 'ArrowUp') markLearned();
+});
+
+async function init() {
+  try {
+    const rawPics = await (await fetch('pics.json', { cache: 'no-cache' })).json();
+    PICS = {};
+    for (const k in rawPics) PICS[normKey(k)] = rawPics[k];
+  } catch (e) { PICS = {}; }
+  try {
+    const raw = await (await fetch('translit.json', { cache: 'no-cache' })).json();
+    TRANS = {};
+    for (const k in raw) TRANS[normKey(k)] = raw[k];
+  } catch (e) { TRANS = {}; }
+  try {
+    const rawConj = await (await fetch('conj.json', { cache: 'no-cache' })).json();
+    CONJ = {};
+    for (const k in rawConj) CONJ[normKey(k)] = rawConj[k];
+  } catch (e) { CONJ = {}; }
+  try { PHRASES = await (await fetch('phrases.json', { cache: 'no-cache' })).json(); } catch (e) { PHRASES = []; }
+  try { TOPICS = await (await fetch('decks.json', { cache: 'no-cache' })).json(); } catch (e) { TOPICS = []; }
+  side = store.get('pt-side', 'pt');
+  buildSides();
+  buildTopics();
+  show('home');
+}
+init();
+</script>
+</body>
+</html>
