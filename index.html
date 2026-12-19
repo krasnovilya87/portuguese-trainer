@@ -270,20 +270,26 @@ function clipFor(c, kind) {
   return c.a ? `audio/${c.a}_${kind}.mp3` : null;
 }
 
+function stopClip() {
+  if (curAudio) { curAudio.pause(); curAudio = null; }
+}
+
 function playClip(src) {
   if (!src) return;
-  if (curAudio) { curAudio.pause(); curAudio = null; }
+  stopClip();
   const a = new Audio(src);
   curAudio = a;
   a.play().catch(() => {});
 }
 
-// Авто-озвучка: слово при показе, пример при обороте (если на обороте португальский пример)
+// Авто-озвучка: португальское слово звучит, только когда на экране португальская сторона.
+// Когда открыта русская сторона, озвучка не играет (и прерывается, если уже шла).
 function playCurrent() {
   const c = queue[pos];
   if (!c) return;
-  if (side === 'pt') { if (!flipped) playClip(clipFor(c, 'f')); return; }
-  playClip(clipFor(c, 'f'));
+  const ptShown = (side === 'pt') !== flipped;
+  if (ptShown) playClip(clipFor(c, 'f'));
+  else stopClip();
 }
 
 // ===== Навигация между экранами =====
