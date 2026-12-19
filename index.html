@@ -147,6 +147,17 @@
   .foot-btns { display: flex; gap: 6px; }
   .foot button { padding: 6px 12px; font-size: 13px; border-radius: 12px; background: transparent; box-shadow: none; color: var(--muted); }
 
+  .add-hint { color: var(--muted); font-size: 15px; line-height: 1.45; margin: 0; }
+  .add-pin { min-height: 0; }
+  .add-out { font-size: 15px; line-height: 1.5; }
+  .add-out .res {
+    background: var(--surface); border: 1px solid var(--line); border-radius: 16px;
+    padding: 12px 14px; margin-top: 10px; box-shadow: var(--shadow-sm);
+  }
+  .add-out .res b { color: var(--accent); }
+  .add-out .muted { color: var(--muted); font-size: 14px; }
+  .add-out .err { color: #b3261e; }
+
   .ph-item {
     display: flex; align-items: center; gap: 12px;
     background: var(--surface); border: 1px solid var(--line); border-radius: 20px;
@@ -179,6 +190,16 @@
   <div id="vHome" class="view menu on">
     <button class="menu-btn" id="goTopics" data-ico="🃏">Карточки</button>
     <button class="menu-btn" id="goPhrases" data-ico="💬">Фразы по темам</button>
+    <button class="menu-btn" id="goAdd" data-ico="➕">Добавить</button>
+  </div>
+
+  <!-- Добавить: ИИ делает карточку и/или фразу из любого текста -->
+  <div id="vAdd" class="view scroll">
+    <p class="add-hint">Напиши слово или фразу на любом языке. ИИ сделает карточку и/или фразу на бразильском португальском и сам выберет тему.</p>
+    <textarea id="addText" class="ta" rows="3" placeholder="Например: бежать, или «Где ближайшая аптека?»"></textarea>
+    <input id="addPin" class="ta add-pin hidden" type="password" inputmode="numeric" autocomplete="off" placeholder="PIN">
+    <button id="addGo" class="primary">Создать</button>
+    <div id="addOut" class="add-out"></div>
   </div>
 
   <!-- Выбор темы карточек -->
@@ -229,7 +250,9 @@
 <script>
 const TOPIC_ICONS = ['🛍️', '☕', '🏨', '🚌', '👋', '🗺️'];
 const DECK_ICONS = { numbers: '🔢', verbs: '🏃', nouns: '📦', adjs: '🎨', phrases: '💬' };
-const VIEWS = { home: 'vHome', topics: 'vTopics', cards: 'vCards', phrases: 'vPhrases', phraseTopic: 'vPhraseTopic' };
+const VIEWS = { home: 'vHome', topics: 'vTopics', cards: 'vCards', phrases: 'vPhrases', phraseTopic: 'vPhraseTopic', add: 'vAdd' };
+// Адрес Cloudflare Worker для кнопки «Добавить» (см. worker/README.md). Пока пусто, кнопка подскажет, что делать.
+const ADD_API = '';
 
 let PICS = {};
 let TRANS = {};
@@ -279,14 +302,42 @@ function clipFor(c, kind) {
 
 function stopClip() {
   if (curAudio) { curAudio.pause(); curAudio = null; }
+  if (window.speechSynthesis) speechSynthesis.cancel();
 }
 
-function playClip(src) {
-  if (!src) return;
+// Запасной вариант: встроенный голос браузера pt-BR (для новых карточек, пока mp3 нет)
+function speakText(text) {
+  if (!text || !window.speechSynthesis) return;
+  speechSynthesis.cancel();
+  const u = new SpeechSynthesisUtterance(text);
+  u.lang = 'pt-BR';
+  const v = speechSynthesis.getVoices().find(x => x.lang === 'pt-BR') ||
+            speechSynthesis.getVoices().find(x => /^pt/i.test(x.lang));
+  if (v) u.voice = v;
+  speechSynthesis.speak(u);
+}
+
+// src — файл mp3; text — что прочитать голосом браузера, если файла нет
+function playClip(src, text) {
   stopClip();
+  if (!src) { speakText(text); return; }
   const a = new Audio(src);
   curAudio = a;
+  a.onerror = () => { if (curAudio === a) { curAudio = null; speakText(text); } };
   a.play().catch(() => {});
+}
+
+// Текст для озвучки: слово, пример (из <i>…</i>) или спряжение
+function speechFor(c, kind) {
+  if (kind === 'conj') {
+    const f = conjOf(c);
+    return f ? `eu ${f[0]}, você ${f[1]}, a gente ${f[2]}, eles ${f[3]}` : '';
+  }
+  if (kind === 'e') {
+    const m = String(c.ex || '').match(/<i>(.*?)<\/i>/);
+    return m ? m[1].replace(/<[^>]+>/g, '') : '';
+  }
+  return c.front;
 }
 
 // Авто-озвучка: португальское слово звучит, только когда на экране португальская сторона.
@@ -295,7 +346,7 @@ function playCurrent() {
   const c = queue[pos];
   if (!c) return;
   const ptShown = (side === 'pt') !== flipped;
-  if (ptShown) playClip(clipFor(c, 'f'));
+  if (ptShown) playClip(clipFor(c, 'f'), speechFor(c, 'f'));
   else stopClip();
 }
 
@@ -306,6 +357,7 @@ function titleOf(name) {
   if (name === 'cards') return TOPICS[stage] ? TOPICS[stage].title : '';
   if (name === 'phrases') return 'Фразы по темам';
   if (name === 'phraseTopic') return PHRASES[phraseIdx] ? PHRASES[phraseIdx].title : '';
+  if (name === 'add') return 'Добавить';
   return '';
 }
 
@@ -515,9 +567,12 @@ document.addEventListener('click', e => {
   const b = e.target.closest('.spk');
   if (!b) return;
   e.stopPropagation();
-  if (b.dataset.src) return playClip(b.dataset.src);
+  if (b.dataset.src) {
+    const pt = b.closest('.ph-item') && b.closest('.ph-item').querySelector('.ph-pt');
+    return playClip(b.dataset.src, pt ? pt.textContent : '');
+  }
   const c = queue[pos];
-  if (c) playClip(clipFor(c, b.dataset.k));
+  if (c) playClip(clipFor(c, b.dataset.k), speechFor(c, b.dataset.k));
 });
 
 // Свайпы: тап — переворот, ← дальше, → назад, ↑ выучил
@@ -633,6 +688,79 @@ function openPhraseTopic(ti) {
   $('vPhraseTopic').scrollTop = 0;
   go('phraseTopic');
 }
+
+// ===== Добавить =====
+function showAddPin() { $('addPin').classList.toggle('hidden', !!store.get('pt-add-pin', '')); }
+
+// Новая карточка/фраза сразу видна на этом устройстве; на остальных — после обновления сайта
+function mergeAdded(r) {
+  if (r.card) {
+    const t = TOPICS.find(x => x.id === r.card.deck);
+    if (t && !t.cards.some(x => keyOf(x) === keyOf(r.card.card))) t.cards.push(r.card.card);
+    const k = normKey(r.card.card.front);
+    if (r.card.emoji) PICS[k] = r.card.emoji;
+    if (r.card.translit) TRANS[k] = r.card.translit;
+    if (r.card.conj) CONJ[k] = r.card.conj;
+    buildTopics();
+  }
+  if (r.phrase) {
+    const t = PHRASES[r.phrase.topicIndex];
+    if (t && !t.items.some(x => normKey(x.pt) === normKey(r.phrase.item.pt))) t.items.push(r.phrase.item);
+    if (phrasesBuilt) buildTopicMenu();
+  }
+}
+
+function addResultHtml(r) {
+  const parts = [];
+  if (r.card) {
+    const c = r.card.card;
+    parts.push(`<div class="res">🃏 Карточка в «${esc(r.card.deckTitle)}»: <b>${esc(c.front)}</b> — ${esc(c.tr)}</div>`);
+  }
+  if (r.phrase) {
+    const it = r.phrase.item;
+    parts.push(`<div class="res">💬 Фраза в «${esc(r.phrase.topic)}»: <b>${esc(it.pt)}</b> — ${esc(it.tr)}</div>`);
+  }
+  for (const s of r.skipped || []) {
+    parts.push(`<div class="res muted">Уже есть: ${esc(s.front || s.pt)}</div>`);
+  }
+  if (r.nothing && !(r.skipped || []).length) parts.push('<div class="res muted">ИИ не понял, что из этого сделать. Попробуй написать по-другому.</div>');
+  if (r.card || r.phrase) parts.push('<div class="muted">На других устройствах появится через пару минут, когда обновится сайт.</div>');
+  return parts.join('');
+}
+
+async function submitAdd() {
+  const text = $('addText').value.trim();
+  const out = $('addOut');
+  if (!text) return;
+  if (!ADD_API) { out.innerHTML = '<div class="res err">Кнопка ещё не подключена: нужен адрес Worker (см. worker/README.md).</div>'; return; }
+  let pin = store.get('pt-add-pin', '') || $('addPin').value.trim();
+  if (!pin) { $('addPin').classList.remove('hidden'); $('addPin').focus(); out.innerHTML = '<div class="res muted">Введи PIN.</div>'; return; }
+  $('addGo').disabled = true;
+  out.innerHTML = '<div class="res muted">ИИ думает…</div>';
+  try {
+    const r = await fetch(ADD_API, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text, pin }) });
+    const data = await r.json().catch(() => ({}));
+    if (r.status === 401) {
+      store.set('pt-add-pin', '');
+      $('addPin').value = '';
+      showAddPin();
+      out.innerHTML = '<div class="res err">Неверный PIN.</div>';
+      return;
+    }
+    if (!r.ok) throw new Error(data.detail || data.error || r.status);
+    store.set('pt-add-pin', pin);
+    showAddPin();
+    mergeAdded(data);
+    out.innerHTML = addResultHtml(data);
+    if (data.card || data.phrase) $('addText').value = '';
+  } catch (e) {
+    out.innerHTML = `<div class="res err">Не получилось: ${esc(e.message || e)}</div>`;
+  } finally {
+    $('addGo').disabled = false;
+  }
+}
+$('addGo').onclick = submitAdd;
+$('goAdd').onclick = () => { showAddPin(); $('addOut').innerHTML = ''; go('add'); };
 
 // ===== Главное меню =====
 $('goTopics').onclick = () => go('topics');
