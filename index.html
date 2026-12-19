@@ -379,7 +379,7 @@ function conjHtml(c) {
 
 // Ассоциация по умолчанию скрыта: вместо неё кнопка «Показать ассоциацию».
 // После нажатия видна ассоциация с маленькой кнопкой ✏️; в режиме правки — поле ввода.
-// При переходе на другую карточку ассоциация снова скрывается.
+// При каждом перевороте и переходе на другую карточку ассоциация снова скрывается.
 function assocBlock(c) {
   if (!assocShown && !editing) {
     return `<button class="mini show-assoc" data-act="showAssoc">Показать ассоциацию</button>`;
@@ -447,6 +447,7 @@ function flip() {
   const c = queue[pos];
   if (!c) return;
   flipped = !flipped;
+  editing = false; assocShown = false;
   render();
   playCurrent();
 }
