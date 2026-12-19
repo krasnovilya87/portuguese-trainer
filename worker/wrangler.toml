@@ -1,0 +1,11 @@
+# Cloudflare Worker для кнопки «Добавить». Секреты сюда не пишутся:
+# их задают командой `npx wrangler secret put ИМЯ` (см. README.md).
+name = "portuguese-trainer-add"
+main = "worker.js"
+compatibility_date = "2026-12-01"
+
+[vars]
+GITHUB_REPO = "krasnovilya87/portuguese-trainer"
+GITHUB_BRANCH = "main"
+GEMINI_MODEL = "gemini-2.5-flash"
+ALLOWED_ORIGINS = "https://pt.nexorvip.trade,https://krasnovilya87.github.io"
