@@ -86,7 +86,7 @@ export async function addEntry(text, env, deps = {}) {
   const decks = JSON.parse(decksF.text);
   const phrases = JSON.parse(phrasesF.text);
 
-  const ai = normalizeAi(await ask(buildPrompt(text, decks, phrases)), decks, phrases);
+  const ai = normalizeAi(await ask(buildPrompt(text, decks, phrases)), decks, phrases, text);
 
   const changes = [];          // {path, content (utf-8) | base64 | sha}
   const out = { input: text, card: null, phrase: null, skipped: [] };
@@ -97,7 +97,14 @@ export async function addEntry(text, env, deps = {}) {
   // --- карточка ---
   if (ai.card) {
     const c = ai.card;
-    const deck = decks.find(d => d.id === c.deck);
+    let deck = decks.find(d => d.id === c.deck);
+    let newDeck = null;
+    if (!deck) {
+      // подходящего набора нет: создаём новый
+      deck = { id: uniqueDeckId(c.newDeck.title, decks), title: c.newDeck.title, icon: c.newDeck.icon, cards: [] };
+      if (!deck.icon) delete deck.icon;
+      newDeck = deck;
+    }
     const exists = decks.some(d => d.cards.some(x => normKey(x.front) === normKey(c.front)));
     if (exists) {
       out.skipped.push({ kind: 'card', front: c.front, reason: 'exists' });
@@ -119,25 +126,33 @@ export async function addEntry(text, env, deps = {}) {
       }
       if (c.emoji) picsText = addDictEntry(picsText, c.front, c.emoji);
       if (c.translit) translitText = addDictEntry(translitText, c.front, c.translit);
+      if (newDeck) decks.push(newDeck);
       deck.cards.push(card);
-      out.card = { deck: deck.id, deckTitle: deck.title, card, emoji: c.emoji || '', translit: c.translit || '', conj: c.conj || null };
+      out.card = { deck: deck.id, deckTitle: deck.title, newDeck: newDeck ? { id: deck.id, title: deck.title, icon: deck.icon || '' } : null, card, emoji: c.emoji || '', translit: c.translit || '', conj: c.conj || null };
     }
   }
 
   // --- фраза ---
   if (ai.phrase) {
     const p = ai.phrase;
-    const ti = phrases.findIndex(t => t.title === p.topic);
+    let ti = phrases.findIndex(t => normKey(t.title) === normKey(p.topic));
     const exists = phrases.some(t => t.items.some(x => normKey(x.pt) === normKey(p.pt)));
     if (exists) {
       out.skipped.push({ kind: 'phrase', pt: p.pt, reason: 'exists' });
     } else {
+      let newTopic = false;
+      if (ti < 0) {
+        // подходящей темы нет: создаём новую в конце (номер темы нужен для имени mp3)
+        phrases.push(p.topicIcon ? { title: p.topic, icon: p.topicIcon, items: [] } : { title: p.topic, items: [] });
+        ti = phrases.length - 1;
+        newTopic = true;
+      }
       const topic = phrases[ti];
       const item = { pt: p.pt, tl: p.tl, tr: p.tr };
       topic.items.push(item);
       const file = `audio/ph_${pad2(ti + 1)}_${pad2(topic.items.length)}.mp3`;
       await addAudio(changes, file, p.pt, library, tts);
-      out.phrase = { topicIndex: ti, topic: topic.title, item };
+      out.phrase = { topicIndex: ti, topic: topic.title, newTopic: newTopic ? { title: topic.title, icon: topic.icon || '' } : null, item };
     }
   }
 
@@ -198,16 +213,22 @@ export function buildPrompt(text, decks, phrases) {
 """${text}"""
 
 Сделай из него учебный материал на бразильском португальском.
-- Если это слово или короткое выражение, сделай карточку (card).
+- Если ученик ввёл ОДНО слово (на любом языке), сделай ТОЛЬКО карточку (card), phrase = null,
+  даже если перевод на португальский состоит из нескольких слов (например, «послезавтра» → «depois de amanhã»).
+- Если это короткое выражение (2–3 слова), сделай карточку (card).
 - Если это фраза или предложение для живого общения, сделай фразу (phrase).
-- Если уместно и то и другое (например, слово плюс полезная фраза с ним), сделай оба.
+- Если уместно и то и другое (например, выражение плюс полезная фраза с ним), сделай оба.
 - Если смысл непонятен, верни card и phrase равными null.
 
-Наборы карточек (поле deck — строго один id из списка):
+Наборы карточек (поле deck — id из списка):
 ${deckList}
+Если ни один набор по смыслу не подходит (например, наречия, время, еда, цвета), поставь deck = null
+и придумай новый набор: new_deck_title — короткое название на русском, new_deck_icon — один эмодзи.
+Не клади слово в «Фразы» только потому, что подходящего набора нет.
 
-Темы фраз (поле topic — строго одно название из списка, символ в символ):
+Темы фраз (поле topic — название из списка, символ в символ):
 ${topicList}
+Если ни одна тема не подходит, придумай новую: topic — короткое название на русском, topic_icon — один эмодзи.
 
 Пример существующей карточки: ${sample}
 
@@ -219,7 +240,9 @@ ${topicList}
     "assoc": "ассоциация на русском для запоминания в стиле: ассоциация: «звучание» — образ",
     "ex_pt": "короткий пример на pt-BR с этим словом",
     "ex_ru": "перевод примера на русский",
-    "deck": "id набора",
+    "deck": "id набора" или null,
+    "new_deck_title": "только если deck = null",
+    "new_deck_icon": "только если deck = null",
     "emoji": "один эмодзи по смыслу; для чисел — само число цифрами",
     "translit": "произношение pt-BR русскими буквами",
     "conj": null или ["форма eu", "форма você", "форма a gente", "форма eles"] — только для глагола, настоящее время
@@ -228,7 +251,8 @@ ${topicList}
     "pt": "фраза на pt-BR",
     "tl": "произношение русскими буквами",
     "tr": "перевод на русский",
-    "topic": "название темы"
+    "topic": "название темы",
+    "topic_icon": "один эмодзи, только для новой темы"
   }
 }`;
 }
@@ -262,27 +286,51 @@ export function parseJsonLoose(s) {
 }
 
 // Проверяем ответ ИИ: обязательные поля, допустимые набор и тема
-export function normalizeAi(ai, decks, phrases) {
+export function normalizeAi(ai, decks, phrases, input = '') {
   const str = v => (typeof v === 'string' ? v.trim() : '');
   const out = { card: null, phrase: null };
-  const c = ai && ai.card;
+  const oneWord = !/\s/.test(String(input).trim());
+  let c = ai && ai.card;
+  const p = ai && ai.phrase;
+  // одно слово — всегда карточка: если ИИ сделал только фразу, превращаем её в карточку
+  if (oneWord && !(c && str(c.front) && str(c.tr)) && p && str(p.pt) && str(p.tr)) {
+    c = { front: p.pt, tr: p.tr, translit: p.tl, deck: null };
+  }
   if (c && str(c.front) && str(c.tr)) {
     const deckIds = decks.map(d => d.id);
     let conj = Array.isArray(c.conj) && c.conj.length === 4 && c.conj.every(x => str(x)) ? c.conj.map(str) : null;
-    const deck = deckIds.includes(str(c.deck)) ? str(c.deck) : (deckIds.includes('phrases') ? 'phrases' : deckIds[deckIds.length - 1]);
+    let deck = deckIds.includes(str(c.deck)) ? str(c.deck) : '';
+    let newDeck = null;
+    if (!deck && str(c.new_deck_title)) {
+      const same = decks.find(d => normKey(d.title) === normKey(c.new_deck_title));
+      if (same) deck = same.id;
+      else newDeck = { title: str(c.new_deck_title).slice(0, 40), icon: firstChars(str(c.new_deck_icon), 4) };
+    }
+    if (!deck && !newDeck) newDeck = { title: 'Разное', icon: '📌' };
+    if (newDeck) { const same = decks.find(d => normKey(d.title) === normKey(newDeck.title)); if (same) { deck = same.id; newDeck = null; } }
     out.card = {
       front: str(c.front), tr: str(c.tr), assoc: str(c.assoc),
       ex_pt: str(c.ex_pt), ex_ru: str(c.ex_ru), deck,
-      emoji: str(c.emoji).slice(0, 8), translit: str(c.translit), conj,
+      emoji: firstChars(str(c.emoji), 4), translit: str(c.translit), conj, newDeck,
     };
   }
-  const p = ai && ai.phrase;
-  if (p && str(p.pt) && str(p.tr) && phrases.length) {
-    const titles = phrases.map(t => t.title);
-    const topic = titles.includes(str(p.topic)) ? str(p.topic) : null;
-    if (topic) out.phrase = { pt: str(p.pt), tl: str(p.tl), tr: str(p.tr), topic };
+  if (!oneWord && p && str(p.pt) && str(p.tr)) {
+    const topic = str(p.topic).slice(0, 40) || 'Разное';
+    out.phrase = { pt: str(p.pt), tl: str(p.tl), tr: str(p.tr), topic, topicIcon: firstChars(str(p.topic_icon), 4) };
   }
   return out;
+}
+
+// Не режем эмодзи посередине (суррогатные пары)
+const firstChars = (s, n) => Array.from(s).slice(0, n).join('');
+
+// id нового набора: латиница из названия или add_N
+export function uniqueDeckId(title, decks) {
+  const ids = new Set(decks.map(d => d.id));
+  let base = String(title).toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '') || 'deck';
+  let id = base, i = 2;
+  while (ids.has(id)) id = base + '_' + i++;
+  return id;
 }
 
 // ===== Озвучка: тот же голос Google Translate (pt, домен com.br), что и gTTS =====

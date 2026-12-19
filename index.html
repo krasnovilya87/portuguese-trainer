@@ -381,7 +381,7 @@ function buildTopics() {
   TOPICS.forEach((t, i) => {
     const b = document.createElement('button');
     b.className = 'topic-tile';
-    b.innerHTML = `<span class="ico">${DECK_ICONS[t.id] || '📌'}</span><span class="nm">${esc(t.title)}</span><span class="cnt">${t.cards.length} карточек</span>`;
+    b.innerHTML = `<span class="ico">${t.icon || DECK_ICONS[t.id] || '📌'}</span><span class="nm">${esc(t.title)}</span><span class="cnt">${t.cards.length} карточек</span>`;
     b.onclick = () => openCards(i);
     g.appendChild(b);
   });
@@ -665,7 +665,7 @@ function buildTopicMenu() {
   PHRASES.forEach((t, ti) => {
     const b = document.createElement('button');
     b.className = 'topic-tile';
-    b.innerHTML = `<span class="ico">${TOPIC_ICONS[ti] || '📌'}</span><span class="nm">${esc(t.title)}</span><span class="cnt">${t.items.length} фраз</span>`;
+    b.innerHTML = `<span class="ico">${t.icon || TOPIC_ICONS[ti] || '📌'}</span><span class="nm">${esc(t.title)}</span><span class="cnt">${t.items.length} фраз</span>`;
     b.onclick = () => openPhraseTopic(ti);
     m.appendChild(b);
   });
@@ -695,7 +695,8 @@ function showAddPin() { $('addPin').classList.toggle('hidden', !!store.get('pt-a
 // Новая карточка/фраза сразу видна на этом устройстве; на остальных — после обновления сайта
 function mergeAdded(r) {
   if (r.card) {
-    const t = TOPICS.find(x => x.id === r.card.deck);
+    let t = TOPICS.find(x => x.id === r.card.deck);
+    if (!t && r.card.newDeck) { t = { ...r.card.newDeck, cards: [] }; TOPICS.push(t); }
     if (t && !t.cards.some(x => keyOf(x) === keyOf(r.card.card))) t.cards.push(r.card.card);
     const k = normKey(r.card.card.front);
     if (r.card.emoji) PICS[k] = r.card.emoji;
@@ -704,7 +705,8 @@ function mergeAdded(r) {
     buildTopics();
   }
   if (r.phrase) {
-    const t = PHRASES[r.phrase.topicIndex];
+    let t = PHRASES[r.phrase.topicIndex];
+    if (!t && r.phrase.newTopic) { t = { ...r.phrase.newTopic, items: [] }; PHRASES[r.phrase.topicIndex] = t; }
     if (t && !t.items.some(x => normKey(x.pt) === normKey(r.phrase.item.pt))) t.items.push(r.phrase.item);
     if (phrasesBuilt) buildTopicMenu();
   }
@@ -714,11 +716,11 @@ function addResultHtml(r) {
   const parts = [];
   if (r.card) {
     const c = r.card.card;
-    parts.push(`<div class="res">🃏 Карточка в «${esc(r.card.deckTitle)}»: <b>${esc(c.front)}</b> — ${esc(c.tr)}</div>`);
+    parts.push(`<div class="res">🃏 Карточка в ${r.card.newDeck ? 'новый набор ' : ''}«${esc(r.card.deckTitle)}»: <b>${esc(c.front)}</b> — ${esc(c.tr)}</div>`);
   }
   if (r.phrase) {
     const it = r.phrase.item;
-    parts.push(`<div class="res">💬 Фраза в «${esc(r.phrase.topic)}»: <b>${esc(it.pt)}</b> — ${esc(it.tr)}</div>`);
+    parts.push(`<div class="res">💬 Фраза в ${r.phrase.newTopic ? 'новую тему ' : ''}«${esc(r.phrase.topic)}»: <b>${esc(it.pt)}</b> — ${esc(it.tr)}</div>`);
   }
   for (const s of r.skipped || []) {
     parts.push(`<div class="res muted">Уже есть: ${esc(s.front || s.pt)}</div>`);
