@@ -125,6 +125,7 @@
     background: transparent; border: 1px solid var(--line); border-radius: 10px; box-shadow: none;
   }
   .sub { color: var(--muted); font-size: 16px; margin-top: 8px; min-height: 1.5em; width: 100%; }
+  .mini.show-assoc { margin-left: 0; padding: 6px 12px; font-size: 14px; color: var(--accent); }
   .sub .assoc {
     display: inline-block; color: var(--accent); background: var(--accent-soft);
     font-size: 15px; line-height: 1.45; padding: 8px 14px; border-radius: 14px; text-align: left;
@@ -239,6 +240,7 @@ let pos = 0;
 let flipped = false;
 let side = 'pt';         // лицевая сторона: 'pt' или 'ru'
 let editing = false;     // режим редактирования ассоциации
+let assocShown = false;  // ассоциация открыта на текущей карточке (по умолчанию скрыта)
 let learned = new Set();
 let overrides = {};      // собственные ассоциации: ключ карточки -> текст
 let curAudio = null;
@@ -375,8 +377,13 @@ function conjHtml(c) {
   return `<div class="conj">${esc(text)} <button class="spk" data-k="conj">🔊</button></div>`;
 }
 
-// Ассоциация с маленькой кнопкой ✏️ рядом; в режиме правки — поле ввода
+// Ассоциация по умолчанию скрыта: вместо неё кнопка «Показать ассоциацию».
+// После нажатия видна ассоциация с маленькой кнопкой ✏️; в режиме правки — поле ввода.
+// При каждом перевороте и переходе на другую карточку ассоциация снова скрывается.
 function assocBlock(c) {
+  if (!assocShown && !editing) {
+    return `<button class="mini show-assoc" data-act="showAssoc">Показать ассоциацию</button>`;
+  }
   if (editing) {
     return `<textarea id="assocText" class="ta">${esc(getAssoc(c))}</textarea>
       <div class="row"><button class="primary" data-act="save">Сохранить</button><button data-act="reset">Исходная</button><button data-act="cancel">Отмена</button></div>`;
@@ -440,6 +447,7 @@ function flip() {
   const c = queue[pos];
   if (!c) return;
   flipped = !flipped;
+  editing = false; assocShown = false;
   render();
   playCurrent();
 }
@@ -448,7 +456,7 @@ function goTo(newPos) {
   if (!queue.length) return;
   pos = (newPos + queue.length) % queue.length;
   flipped = false;
-  editing = false;
+  editing = false; assocShown = false;
   render();
   playCurrent();
 }
@@ -462,7 +470,7 @@ function markLearned() {
   learned.add(keyOf(c));
   saveLearned();
   flipped = false;
-  editing = false;
+  editing = false; assocShown = false;
   rebuildQueue();
   render();
   playCurrent();
@@ -471,6 +479,11 @@ function markLearned() {
 // Действия кнопок ✏️ / Сохранить / Исходная / Отмена
 function handleAct(act) {
   const c = queue[pos];
+  if (act === 'showAssoc') {
+    assocShown = true;
+    render();
+    return;
+  }
   if (act === 'edit') {
     editing = true;
     render();
@@ -549,13 +562,13 @@ function switchStage(i) {
   overrides = store.get('pt-assoc-' + topicId(), {});
   pos = 0;
   flipped = false;
-  editing = false;
+  editing = false; assocShown = false;
   rebuildQueue();
   render();
 }
 
-$('sidePt').onclick = () => { side = 'pt'; store.set('pt-side', side); buildSides(); flipped = false; editing = false; render(); playCurrent(); };
-$('sideRu').onclick = () => { side = 'ru'; store.set('pt-side', side); buildSides(); flipped = false; editing = false; render(); playCurrent(); };
+$('sidePt').onclick = () => { side = 'pt'; store.set('pt-side', side); buildSides(); flipped = false; editing = false; assocShown = false; render(); playCurrent(); };
+$('sideRu').onclick = () => { side = 'ru'; store.set('pt-side', side); buildSides(); flipped = false; editing = false; assocShown = false; render(); playCurrent(); };
 $('prev').onclick = prev;
 $('next').onclick = next;
 $('learned').onclick = markLearned;
@@ -565,7 +578,7 @@ $('restore').onclick = () => {
   rebuildQueue();
   pos = 0;
   flipped = false;
-  editing = false;
+  editing = false; assocShown = false;
   render();
 };
 
