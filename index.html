@@ -143,6 +143,8 @@
   .sub .row { margin: 8px 0 0; }
 
   .foot { display: flex; justify-content: space-between; align-items: center; gap: 8px; font-size: 13px; color: var(--muted); padding: 0 4px; }
+  .foot { flex-wrap: wrap; }
+  .foot-btns { display: flex; gap: 6px; }
   .foot button { padding: 6px 12px; font-size: 13px; border-radius: 12px; background: transparent; box-shadow: none; color: var(--muted); }
 
   .ph-item {
@@ -206,7 +208,10 @@
     </div>
     <div class="foot">
       <span id="counter"></span>
-      <button id="restore">Вернуть выученные</button>
+      <span class="foot-btns">
+        <button id="shuffle">🔀 Перемешать</button>
+        <button id="restore">Вернуть выученные</button>
+      </span>
     </div>
   </div>
 
@@ -572,6 +577,22 @@ $('sideRu').onclick = () => { side = 'ru'; store.set('pt-side', side); buildSide
 $('prev').onclick = prev;
 $('next').onclick = next;
 $('learned').onclick = markLearned;
+// Перемешать карточки текущей темы. Порядок держится, пока не откроешь тему заново.
+function shuffleCards() {
+  const a = cards.slice();
+  for (let i = a.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [a[i], a[j]] = [a[j], a[i]];
+  }
+  cards = a;
+  pos = 0;
+  flipped = false;
+  editing = false; assocShown = false;
+  rebuildQueue();
+  render();
+  playCurrent();
+}
+$('shuffle').onclick = shuffleCards;
 $('restore').onclick = () => {
   learned = new Set();
   saveLearned();
