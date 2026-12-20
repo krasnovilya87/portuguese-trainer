@@ -520,6 +520,14 @@ function slideRow(row, dir, action) {
   setTimeout(action, 180);
 }
 
+function buildSides() {
+  $('sidePt').className = side === 'pt' ? 'active' : '';
+  $('sideRu').className = side === 'ru' ? 'active' : '';
+}
+
+function saveLearned() { store.set('pt-learned-' + topicId(), [...learned]); }
+function saveOverrides() { store.set('pt-assoc-' + topicId(), overrides); }
+
 function rebuildQueue() {
   queue = cards.filter(c => !learned.has(keyOf(c)));
   if (pos >= queue.length) pos = 0;
