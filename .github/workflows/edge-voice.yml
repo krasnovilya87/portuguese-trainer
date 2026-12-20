@@ -7,6 +7,10 @@ on:
     branches: [main]
     paths: ['audio/**']
   workflow_dispatch:
+    inputs:
+      paths:
+        description: 'mp3 to re-voice, space separated (empty = added by the last commit)'
+        required: false
 
 permissions:
   contents: write
@@ -25,7 +29,10 @@ jobs:
 
       - name: Find added clips
         id: files
+        env:
+          INPUT_PATHS: ${{ github.event.inputs.paths }}
         run: |
+          if [ -n "$INPUT_PATHS" ]; then echo "list=$INPUT_PATHS" >> "$GITHUB_OUTPUT"; exit 0; fi
           before="${{ github.event.before }}"
           if [ -z "$before" ] || ! git cat-file -e "$before^{commit}" 2>/dev/null; then before="HEAD~1"; fi
           files=$(git diff --name-only --diff-filter=A "$before" HEAD -- 'audio/*.mp3' | tr '\n' ' ')
