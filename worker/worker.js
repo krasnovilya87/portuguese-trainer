@@ -15,6 +15,8 @@
 //   APP_PIN        — PIN, который ты вводишь на сайте
 // Переменные (wrangler.toml): GITHUB_REPO, GITHUB_BRANCH, GEMINI_MODEL, ALLOWED_ORIGINS
 
+import { ptToRu } from '../ptru.mjs';
+
 const GH = 'https://api.github.com';
 
 export default {
@@ -401,12 +403,12 @@ export function normalizeAi(ai, decks, phrases, input = '') {
     out.card = {
       front: str(c.front), tr: str(c.tr), assoc: str(c.assoc),
       ex_pt: str(c.ex_pt), ex_ru: str(c.ex_ru), deck,
-      emoji: firstChars(str(c.emoji), 4), translit: str(c.translit), conj, newDeck,
+      emoji: firstChars(str(c.emoji), 4), translit: ptToRu(str(c.front)), conj, newDeck,
     };
   }
   if (!oneWord && p && str(p.pt) && str(p.tr)) {
     const topic = str(p.topic).slice(0, 40) || 'Разное';
-    out.phrase = { pt: str(p.pt), tl: str(p.tl), tr: str(p.tr), topic, topicIcon: firstChars(str(p.topic_icon), 4) };
+    out.phrase = { pt: str(p.pt), tl: ptToRu(str(p.pt)), tr: str(p.tr), topic, topicIcon: firstChars(str(p.topic_icon), 4) };
   }
   return out;
 }
