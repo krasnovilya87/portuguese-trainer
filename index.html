@@ -1134,27 +1134,24 @@ $('goSync').onclick = async () => {
   showSyncBtn();
 };
 
+// Кнопки главного экрана — сразу из того, что сохранено на устройстве, без ожидания загрузки
+showResume();
+showSyncBtn();
+
 async function init() {
-  await Promise.race([Sync.run(), new Promise(r => setTimeout(r, 4000))]);
+  // синхронизация и загрузка данных идут одновременно, а не по очереди
+  const synced = Promise.race([Sync.run(), new Promise(r => setTimeout(r, 4000))]);
+  const load = async (file, def) => { try { return await (await fetch(file, { cache: 'no-cache' })).json(); } catch (e) { return def; } };
+  const byKey = raw => { const o = {}; for (const k in raw) o[normKey(k)] = raw[k]; return o; };
+  const [rawPics, rawTrans, rawConj, phrases, topics] = await Promise.all([
+    load('pics.json', {}), load('translit.json', {}), load('conj.json', {}), load('phrases.json', []), load('decks.json', []),
+  ]);
+  PICS = byKey(rawPics); TRANS = byKey(rawTrans); CONJ = byKey(rawConj);
+  PHRASES = phrases; TOPICS = topics;
+  await synced;
   showSyncBtn();
   showSpeed();
-  try {
-    const rawPics = await (await fetch('pics.json', { cache: 'no-cache' })).json();
-    PICS = {};
-    for (const k in rawPics) PICS[normKey(k)] = rawPics[k];
-  } catch (e) { PICS = {}; }
-  try {
-    const raw = await (await fetch('translit.json', { cache: 'no-cache' })).json();
-    TRANS = {};
-    for (const k in raw) TRANS[normKey(k)] = raw[k];
-  } catch (e) { TRANS = {}; }
-  try {
-    const rawConj = await (await fetch('conj.json', { cache: 'no-cache' })).json();
-    CONJ = {};
-    for (const k in rawConj) CONJ[normKey(k)] = rawConj[k];
-  } catch (e) { CONJ = {}; }
-  try { PHRASES = await (await fetch('phrases.json', { cache: 'no-cache' })).json(); } catch (e) { PHRASES = []; }
-  try { TOPICS = await (await fetch('decks.json', { cache: 'no-cache' })).json(); } catch (e) { TOPICS = []; }
+  showResume();
   side = store.get('pt-side', 'pt');
   buildSides();
   buildTopics();
