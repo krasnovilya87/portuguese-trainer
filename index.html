@@ -178,6 +178,15 @@
   #topicDetail .ph-item.done { opacity: .45; filter: grayscale(1); }
   .list-hint { color: var(--muted); font-size: 12.5px; margin: -6px 4px 10px; }
   #topicDetail h2 { font-size: 18px; font-weight: 700; margin: 6px 4px 12px; letter-spacing: -.2px; }
+  .list-head { display: flex; align-items: center; gap: 8px; margin: 6px 0 12px; }
+  .list-head h2 { flex: 1; margin: 0 4px !important; }
+  .list-head button { padding: 7px 12px; font-size: 14px; border-radius: 12px; }
+  #topicDetail.selecting .ph-item { cursor: pointer; }
+  .chk {
+    flex: 0 0 26px; width: 26px; height: 26px; border-radius: 50%; border: 2px solid var(--line);
+    display: grid; place-items: center; font-size: 14px; color: transparent;
+  }
+  .ph-item.pick .chk { background: var(--accent); border-color: var(--accent); color: #fff; }
   .hidden { display: none !important; }
 
   @media (prefers-reduced-motion: reduce) {
@@ -278,6 +287,8 @@ let side = 'pt';         // лицевая сторона: 'pt' или 'ru'
 let editing = false;     // режим редактирования ассоциации
 let assocShown = false;  // ассоциация открыта на текущей карточке (по умолчанию скрыта)
 let learned = new Set();
+let selected = new Set(); // слова, выбранные для изучения в текущем наборе (пусто — все)
+let selDraft = null;      // выбор в процессе (режим «Выбрать для изучения»), иначе null
 let overrides = {};      // собственные ассоциации: ключ карточки -> текст
 let curAudio = null;
 let stack = ['home'];
@@ -452,20 +463,27 @@ function renderList() {
   const d = $('topicDetail');
   const top = d.scrollTop;
   d.innerHTML = '';
-  const h = document.createElement('h2');
-  h.textContent = curDeck.title;
-  d.appendChild(h);
+  d.classList.toggle('selecting', !!selDraft);
+  const head = document.createElement('div');
+  head.className = 'list-head';
+  head.innerHTML = selDraft
+    ? `<h2>${esc(curDeck.title)}</h2><button data-sel="all">Все</button><button class="primary" data-sel="ok">Ок</button>`
+    : `<h2>${esc(curDeck.title)}</h2><button data-sel="start">Выбрать для изучения</button>`;
+  d.appendChild(head);
   const hint = document.createElement('div');
   hint.className = 'list-hint';
-  hint.textContent = '← влево — выучено, вправо → — вернуть';
+  const total = curDeck.cards.length;
+  if (selDraft) hint.textContent = `Отметь слова и нажми «Ок». Выбрано ${selDraft.size} из ${total}. Ничего не выбрано — учатся все.`;
+  else hint.textContent = (selected.size ? `Для изучения выбрано ${cards.length} из ${total} · ` : '') + '← влево — выучено, вправо → — вернуть';
   d.appendChild(hint);
   const rest = curDeck.cards.filter(c => !learned.has(keyOf(c)));
   const done = curDeck.cards.filter(c => learned.has(keyOf(c)));
-  [...rest, ...done].forEach(c => {
+  (selDraft ? curDeck.cards : [...rest, ...done]).forEach(c => {
     const row = document.createElement('div');
-    row.className = 'ph-item' + (learned.has(keyOf(c)) ? ' done' : '');
-    row.dataset.key = keyOf(c);
-    row.innerHTML = `<div class="ph-text"><div class="ph-pt">${esc(c.front)}</div><div class="ph-tl">${esc(translitOf(c))}</div><div class="ph-tr">${esc(c.tr)}</div></div><button class="spk" data-src="${esc(clipFor(c, 'f') || '')}">🔊</button>`;
+    const k = keyOf(c);
+    row.className = 'ph-item' + (!selDraft && learned.has(k) ? ' done' : '') + (selDraft && selDraft.has(k) ? ' pick' : '');
+    row.dataset.key = k;
+    row.innerHTML = (selDraft ? '<span class="chk">✓</span>' : '') + `<div class="ph-text"><div class="ph-pt">${esc(c.front)}</div><div class="ph-tl">${esc(translitOf(c))}</div><div class="ph-tr">${esc(c.tr)}</div></div><button class="spk" data-src="${esc(clipFor(c, 'f') || '')}">🔊</button>`;
     d.appendChild(row);
   });
   d.scrollTop = top;
@@ -478,12 +496,46 @@ function setLearned(key, on) {
   renderList();
 }
 
+// Выбор слов для изучения: выбранные хранятся по набору; пустой выбор — учатся все
+function deckCards() {
+  const a = curDeck.cards.filter(c => selected.has(keyOf(c)));
+  return a.length ? a : curDeck.cards;
+}
+function saveSelected() { store.set('pt-sel-' + topicId(), [...selected]); }
+
+function selAction(act) {
+  if (act === 'start') {
+    selDraft = new Set(curDeck.cards.map(keyOf).filter(k => selected.has(k)));
+  } else if (act === 'all') {
+    selDraft = selDraft.size === curDeck.cards.length ? new Set() : new Set(curDeck.cards.map(keyOf));
+  } else if (act === 'ok') {
+    selected = selDraft;
+    selDraft = null;
+    saveSelected();
+    cards = deckCards();
+    pos = 0; flipped = false; editing = false; assocShown = false;
+    rebuildQueue();
+    render();
+  }
+  renderList();
+}
+
 // Свайп строки списка
 let rowDrag = null;
 const listEl = $('topicDetail');
+listEl.addEventListener('click', e => {
+  const s = e.target.closest('[data-sel]');
+  if (s) return selAction(s.dataset.sel);
+  if (!selDraft || e.target.closest('button')) return;
+  const row = e.target.closest('.ph-item');
+  if (!row) return;
+  const k = row.dataset.key;
+  if (selDraft.has(k)) selDraft.delete(k); else selDraft.add(k);
+  renderList();
+});
 listEl.addEventListener('pointerdown', e => {
   const row = e.target.closest('.ph-item');
-  if (!row || e.target.closest('button')) return;
+  if (selDraft || !row || e.target.closest('button')) return;
   rowDrag = { row, x: e.clientX, y: e.clientY, id: e.pointerId, moving: false };
 });
 listEl.addEventListener('pointermove', e => {
@@ -746,7 +798,9 @@ function swipeOut(x, y, action) {
 }
 
 function switchStage() {
-  cards = curDeck.cards;
+  selected = new Set(store.get('pt-sel-' + topicId(), []));
+  selDraft = null;
+  cards = deckCards();
   learned = new Set(store.get('pt-learned-' + topicId(), []));
   overrides = store.get('pt-assoc-' + topicId(), {});
   pos = 0;
