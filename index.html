@@ -206,7 +206,12 @@
   #topicDetail .ph-item.done { opacity: .45; filter: grayscale(1); }
   .list-hint { color: var(--muted); font-size: 12.5px; margin: -6px 4px 10px; }
   #topicDetail h2 { font-size: 18px; font-weight: 700; margin: 6px 4px 12px; letter-spacing: -.2px; }
-  .list-head { display: flex; align-items: center; gap: 8px; margin: 6px 0 12px; }
+  /* полосы прокрутки скрыты везде, прокрутка работает */
+  * { scrollbar-width: none; -ms-overflow-style: none; }
+  *::-webkit-scrollbar { display: none; width: 0; height: 0; }
+  .list-top { position: sticky; top: 0; z-index: 5; background: var(--bg); padding-top: 6px; margin-bottom: 10px; }
+  .list-top .list-hint { margin: 0 4px; padding-bottom: 8px; }
+  .list-head { display: flex; align-items: center; gap: 8px; margin: 0 0 10px; }
   .list-head h2 { flex: 1; margin: 0 4px !important; }
   .list-head button { padding: 7px 12px; font-size: 14px; border-radius: 12px; }
   #topicDetail.selecting .ph-item { cursor: pointer; }
@@ -790,13 +795,16 @@ function renderList() {
   head.innerHTML = selDraft
     ? `<h2>${esc(curDeck.title)}</h2><button data-sel="all">Все</button><button class="primary" data-sel="ok">Ок</button>`
     : `<h2>${esc(curDeck.title)}</h2><button data-sel="start">Выбрать для изучения</button>`;
-  d.appendChild(head);
+  const topBar = document.createElement('div');
+  topBar.className = 'list-top';
+  topBar.appendChild(head);
+  d.appendChild(topBar);
   const hint = document.createElement('div');
   hint.className = 'list-hint';
   const total = curDeck.cards.length;
   if (selDraft) hint.textContent = `Отметь слова и нажми «Ок». Выбрано ${selDraft.size} из ${total}. Ничего не выбрано — учатся все.`;
   else hint.textContent = (selected.size ? `Для изучения выбрано ${cards.length} из ${total} · ` : '') + '← влево — выучено, вправо → — вернуть';
-  d.appendChild(hint);
+  topBar.appendChild(hint);
   const rest = curDeck.cards.filter(c => !learned.has(keyOf(c)));
   const done = curDeck.cards.filter(c => learned.has(keyOf(c)));
   (selDraft ? curDeck.cards : [...rest, ...done]).forEach(c => {
