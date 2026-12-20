@@ -35,7 +35,7 @@
   .topbar { display: flex; align-items: center; gap: 10px; min-height: 40px; }
   .topbar .ttl { flex: 1; font-size: 17px; font-weight: 650; letter-spacing: -.1px; text-align: center; }
   .topbar #back { min-width: 0; padding: 8px 14px; font-size: 15px; }
-  .topbar #speed { min-width: 64px; padding: 8px 10px; font-size: 14px; font-variant-numeric: tabular-nums; }
+  .topbar #speed { min-width: 76px; padding: 8px 10px; font-size: 14px; font-variant-numeric: tabular-nums; }
 
   button {
     font: inherit; color: var(--ink); cursor: pointer;
@@ -203,7 +203,7 @@
   <div class="topbar">
     <button id="back" class="hidden">← Назад</button>
     <div class="ttl" id="ttl">Португальский</div>
-    <button id="speed" title="Скорость озвучки">1×</button>
+    <button id="speed" title="Скорость озвучки">1,0×</button>
   </div>
 
   <!-- Главное меню -->
@@ -439,10 +439,10 @@ function clipFor(c, kind) {
   return c.a ? `audio/${c.a}_${kind}.mp3` : null;
 }
 
-// Скорость озвучки: кнопка в верхней панели переключает 0.75× → 1× → 1.25× (хранится и синхронизируется)
-const SPEEDS = [0.75, 1, 1.25];
+// Скорость озвучки: кнопка в верхней панели переключает 1× → 0,9× → 0,8× → 0,7× (хранится и синхронизируется)
+const SPEEDS = [1, 0.9, 0.8, 0.7];
 function speed() { const v = store.get('pt-speed', 1); return SPEEDS.includes(v) ? v : 1; }
-function showSpeed() { $('speed').textContent = (speed() === 0.75 ? '🐢 ' : speed() === 1.25 ? '🐇 ' : '') + String(speed()).replace('.', ',') + '×'; }
+function showSpeed() { $('speed').textContent = (speed() < 1 ? '🐢 ' : '') + speed().toFixed(1).replace('.', ',') + '×'; }
 $('speed').onclick = () => {
   store.set('pt-speed', SPEEDS[(SPEEDS.indexOf(speed()) + 1) % SPEEDS.length]);
   showSpeed();
