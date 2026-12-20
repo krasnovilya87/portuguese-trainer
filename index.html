@@ -921,7 +921,8 @@ function render() {
     return;
   }
   saveResume(c);
-  if (c !== shownCard) { shownCard = c; shownAt = performance.now(); }
+  // новая карточка или возврат к прежней: картинка снова закрыта
+  if (c !== shownCard) { shownCard = c; shownAt = performance.now(); picOpenCard = null; }
   const p = picFor(c);
   const num = isNumber(p);
   renderPic(c, p, num || editing ? '' : String(getAssoc(c) || '').trim());
