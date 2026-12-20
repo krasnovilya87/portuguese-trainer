@@ -190,6 +190,11 @@
   #topicDetail .ph-item.sel { background: var(--accent-soft); border-color: #bfe0cd; box-shadow: inset 4px 0 0 var(--accent), var(--shadow-sm); }
   .sel-tag { display: inline-block; margin-left: 6px; padding: 1px 7px; border-radius: 8px; font-size: 11.5px; font-weight: 600; color: #fff; background: var(--accent); vertical-align: middle; }
   .ph-item.pick .chk { background: var(--accent); border-color: var(--accent); color: #fff; }
+  #ratingList { flex: 1 1 auto; min-height: 0; }
+  #ratingList h2 { font-size: 18px; font-weight: 700; margin: 14px 4px 8px; letter-spacing: -.2px; }
+  #ratingList h2:first-child { margin-top: 6px; }
+  .rank { flex: 0 0 auto; text-align: right; font-weight: 700; color: var(--accent); font-size: 15px; }
+  .rank .due { font-weight: 400; color: var(--muted); font-size: 12px; margin-top: 2px; }
   .ver { text-align: center; font-size: 12px; color: var(--muted); }
   .hidden { display: none !important; }
 
@@ -211,9 +216,10 @@
     <button class="menu-btn primary hidden" id="goResume" data-ico="▶️">Вернуться к изучению</button>
     <button class="menu-btn" id="goTopics" data-ico="🃏">Слова</button>
     <button class="menu-btn" id="goPhrases" data-ico="💬">Фразы по темам</button>
+    <button class="menu-btn" id="goTest" data-ico="🧠">Тест</button>
     <button class="menu-btn" id="goAdd" data-ico="➕">Добавить</button>
     <button class="menu-btn hidden" id="goSync" data-ico="☁️">Включить синхронизацию</button>
-    <div class="ver">версия 2026-12-20b</div>
+    <div class="ver">версия 2026-12-20c</div>
   </div>
 
   <!-- Добавить: ИИ делает карточку и/или фразу из любого текста -->
@@ -256,8 +262,14 @@
       <span class="foot-btns">
         <button id="shuffle">🔀 Перемешать</button>
         <button id="restore">Вернуть выученные</button>
+        <button id="goRating" class="hidden">🏆 Рейтинг</button>
       </span>
     </div>
+  </div>
+
+  <!-- Тест: рейтинг выученных карточек по отделам памяти -->
+  <div id="vRating" class="view">
+    <div id="ratingList" class="scroll"></div>
   </div>
 
   <!-- Фразы: меню тем -->
@@ -275,7 +287,7 @@
 <script>
 const TOPIC_ICONS = ['🛍️', '☕', '🏨', '🚌', '👋', '🗺️'];
 const DECK_ICONS = { numbers: '🔢', verbs: '🏃', nouns: '📦', adjs: '🎨', phrases: '💬' };
-const VIEWS = { home: 'vHome', topics: 'vTopics', cards: 'vCards', phrases: 'vPhrases', phraseTopic: 'vPhraseTopic', add: 'vAdd' };
+const VIEWS = { home: 'vHome', topics: 'vTopics', cards: 'vCards', phrases: 'vPhrases', phraseTopic: 'vPhraseTopic', add: 'vAdd', rating: 'vRating' };
 // Адрес Cloudflare Worker для кнопки «Добавить» (см. worker/README.md). Пока пусто, кнопка подскажет, что делать.
 const ADD_API = 'https://portuguese-trainer-add.krasnovilya87.workers.dev/add';
 
@@ -302,7 +314,7 @@ let curAudio = null;
 // Быстрое пролистывание: 5 раз подряд быстрее 1,25 с — карточка считается выученной
 const FAST_MS = 1250, FAST_NEEDED = 5;
 let fastCounts = {};     // ключ карточки -> сколько раз подряд её пролистнули быстро
-let shownKey = null, shownAt = 0, leaveAt = 0;
+let shownCard = null, shownAt = 0, leaveAt = 0;
 let stack = ['home'];
 
 const $ = id => document.getElementById(id);
@@ -415,6 +427,8 @@ function onRemoteChange() {
   showSpeed();
   showResume();
   const view = stack[stack.length - 1];
+  if (view === 'rating') return renderRating();
+  if (testMode && view === 'cards') return render();
   if (view === 'cards' || view === 'phraseTopic') {
     const p = pos;
     switchStage();
@@ -431,8 +445,10 @@ function picFor(c) { return c.pic || PICS[normKey(c.front)] || '✨'; }
 function isNumber(p) { return /^\d+$/.test(p); }
 function translitOf(c) { return c.tl || TRANS[keyOf(c)] || ''; }
 function conjOf(c) { return CONJ[keyOf(c)] || null; }
+// В тесте карточки из разных тем: ассоциации берутся из темы самой карточки (c._t)
+function overridesFor(c) { return c._t !== undefined ? store.get('pt-assoc-' + c._t, {}) : overrides; }
 function getAssoc(c) {
-  const o = overrides[keyOf(c)];
+  const o = overridesFor(c)[keyOf(c)];
   return o !== undefined ? o : c.assoc;
 }
 
@@ -513,6 +529,7 @@ function titleOf(name) {
   if (name === 'cards' || name === 'phraseTopic') return curDeck.title;
   if (name === 'phrases') return 'Фразы по темам';
   if (name === 'add') return 'Добавить';
+  if (name === 'rating') return 'Рейтинг';
   return '';
 }
 
@@ -523,6 +540,7 @@ function show(name) {
   if (name === 'home') showResume();
   $('ttl').textContent = titleOf(name);
   if (name === 'cards' || name === 'phraseTopic') buildModeSeg();
+  if (name === 'cards') applyTestUi();
 }
 
 function go(name) { stack.push(name); show(name); }
@@ -572,6 +590,7 @@ function phraseCards(ti) {
 }
 
 function openDeck(deck) {
+  testMode = false;
   curDeck = deck;
   switchStage();
   renderList();
@@ -664,6 +683,7 @@ function resume() {
 function setLearned(key, on) {
   if (on) learned.add(key); else learned.delete(key);
   saveLearned();
+  if (on) memLearned(topicId(), key); else memForget(topicId(), [key]);
   rebuildQueue();
   renderList();
 }
@@ -808,8 +828,9 @@ function assocBlock(c) {
 // строка под ним — транскрипция (на португальской стороне) или ассоциация (на русской);
 // ниже — пример и спряжение на обороте.
 function render() {
-  const stat = updateStats();
+  const stat = testMode ? testStats() : updateStats();
   const c = queue[pos];
+  if (!c && testMode) return renderTestEnd(stat);
   if (!c) {
     $('pic').textContent = '🎉';
     $('pic').className = 'pic';
@@ -820,7 +841,7 @@ function render() {
     return;
   }
   saveResume(c);
-  if (keyOf(c) !== shownKey) { shownKey = keyOf(c); shownAt = performance.now(); }
+  if (c !== shownCard) { shownCard = c; shownAt = performance.now(); }
   const p = picFor(c);
   const num = isNumber(p);
   $('pic').textContent = p;
@@ -854,7 +875,7 @@ function render() {
       $('details').innerHTML = ex + conj;
     }
   }
-  $('counter').textContent = `${pos + 1} / ${queue.length} · ${stat}`;
+  $('counter').textContent = `${pos + 1} / ${queue.length} · ${stat}` + (testMode ? ' · ' + tierOf(memAll()[memId(c)] || { f: Date.now() }, Date.now()).short : '');
 }
 
 function flip() {
@@ -869,6 +890,7 @@ function flip() {
 function goTo(newPos) {
   if (!queue.length) return;
   pos = (newPos + queue.length) % queue.length;
+  shownCard = null;
   flipped = false;
   editing = false; assocShown = false;
   render();
@@ -880,7 +902,7 @@ function countFast() {
   const c = queue[pos];
   const t = leaveAt || performance.now();
   leaveAt = 0;
-  if (!c || keyOf(c) !== shownKey) return false;
+  if (!c || c !== shownCard) return false;
   const k = keyOf(c);
   const n = t - shownAt < FAST_MS ? (fastCounts[k] || 0) + 1 : 0;
   if (n) fastCounts[k] = n; else delete fastCounts[k];
@@ -888,14 +910,16 @@ function countFast() {
   saveFast();
   return false;
 }
-function next() { if (countFast()) markLearned(); else goTo(pos + 1); }
-function prev() { if (countFast()) markLearned(); else goTo(pos - 1); }
+function next() { if (testMode) return testFlip(); if (countFast()) markLearned(); else goTo(pos + 1); }
+function prev() { if (testMode) return testFlip(); if (countFast()) markLearned(); else goTo(pos - 1); }
 
 function markLearned() {
+  if (testMode) { leaveAt = 0; return testAnswer(true); }
   const c = queue[pos];
   if (!c) return;
   learned.add(keyOf(c));
   saveLearned();
+  memLearned(topicId(), keyOf(c));
   if (fastCounts[keyOf(c)]) { delete fastCounts[keyOf(c)]; saveFast(); }
   flipped = false;
   editing = false; assocShown = false;
@@ -919,13 +943,11 @@ function handleAct(act) {
     if (t) t.focus();
     return;
   }
-  if (c && act === 'save') {
-    overrides[keyOf(c)] = $('assocText').value.trim();
-    saveOverrides();
-  }
-  if (c && act === 'reset') {
-    delete overrides[keyOf(c)];
-    saveOverrides();
+  if (act === 'testAll') { startTest(true); playCurrent(); return; }
+  if (c && (act === 'save' || act === 'reset')) {
+    const o = overridesFor(c);
+    if (act === 'save') o[keyOf(c)] = $('assocText').value.trim(); else delete o[keyOf(c)];
+    if (c._t !== undefined) store.set('pt-assoc-' + c._t, o); else saveOverrides();
   }
   editing = false;
   render();
@@ -994,7 +1016,7 @@ function switchStage() {
   learned = new Set(store.get('pt-learned-' + topicId(), []));
   overrides = store.get('pt-assoc-' + topicId(), {});
   fastCounts = store.get('pt-fast-' + topicId(), {});
-  shownKey = null;
+  shownCard = null;
   pos = 0;
   flipped = false;
   editing = false; assocShown = false;
@@ -1024,6 +1046,7 @@ function shuffleCards() {
 }
 $('shuffle').onclick = shuffleCards;
 $('restore').onclick = () => {
+  memForget(topicId(), [...learned]);
   learned = new Set();
   saveLearned();
   rebuildQueue();
@@ -1032,6 +1055,147 @@ $('restore').onclick = () => {
   editing = false; assocShown = false;
   render();
 };
+
+// ===== Тест: повторение выученных карточек по отделам памяти =====
+// pt-mem: "тема|ключ" -> { f: когда впервые выучена, r: рейтинг (сколько раз подряд вспомнил),
+// l: последний ответ, d: когда показать снова }. Отдел памяти зависит от того, как давно карточка выучена;
+// чем выше рейтинг, тем позже карточка появляется снова (до 2× от обычного срока).
+const DAY = 864e5;
+const TIERS = [
+  { title: 'Краткосрочная память', short: 'краткосрочная', hint: 'выучено меньше 3 дней назад · повтор каждый день', maxAge: 3 * DAY, every: 0.5 * DAY },
+  { title: 'Средняя память', short: 'средняя', hint: 'выучено 3–14 дней назад · повтор раз в 2–3 дня', maxAge: 14 * DAY, every: 2.5 * DAY },
+  { title: 'Долгосрочная память', short: 'долгосрочная', hint: 'выучено больше 2 недель назад · повтор раз в неделю', maxAge: Infinity, every: 7 * DAY },
+];
+let testMode = false;
+let testRetry = new Set(); // карточки, которые в этом тесте уже вернули в конец очереди
+let testTotal = 0, testDone = 0;
+
+function memAll() { return store.get('pt-mem', {}); }
+function memId(c) { return c._t + '|' + keyOf(c); }
+function tierOf(m, now) { return TIERS.find(t => now - m.f < t.maxAge); }
+function intervalOf(m, now) { return tierOf(m, now).every * (1 + 0.25 * Math.min(m.r, 4)); }
+
+// Карточка выучена впервые: с этого момента считается её возраст в памяти
+function memLearned(topic, key) {
+  const mem = memAll(), id = topic + '|' + key;
+  if (mem[id]) return;
+  const now = Date.now();
+  mem[id] = { f: now, r: 0, l: now, d: now };
+  store.set('pt-mem', mem);
+}
+function memForget(topic, keys) {
+  const mem = memAll();
+  let changed = false;
+  keys.forEach(k => { if (mem[topic + '|' + k]) { delete mem[topic + '|' + k]; changed = true; } });
+  if (changed) store.set('pt-mem', mem);
+}
+
+// Все выученные карточки из всех тем слов и фраз
+function allLearnedCards() {
+  const out = [];
+  const add = (id, list) => {
+    const l = new Set(store.get('pt-learned-' + id, []));
+    list.forEach(c => { if (l.has(keyOf(c))) out.push({ ...c, _t: id }); });
+  };
+  TOPICS.forEach(t => add(t.id, t.cards));
+  PHRASES.forEach((t, ti) => add('ph_' + ti, phraseCards(ti)));
+  return out;
+}
+
+// Очередь теста: только те, кому пора; сначала краткосрочные, внутри — недавно выученные, потом с низким рейтингом.
+// all — все выученные, ближайшие по сроку первыми.
+function testCards(all) {
+  const now = Date.now(), mem = memAll();
+  let changed = false;
+  const list = allLearnedCards().map(c => {
+    const id = memId(c);
+    if (!mem[id]) { mem[id] = { f: now, r: 0, l: now, d: now }; changed = true; } // выучено до появления теста
+    return { c, m: mem[id] };
+  });
+  if (changed) store.set('pt-mem', mem);
+  const ti = m => TIERS.indexOf(tierOf(m, now));
+  const pick = all ? list : list.filter(x => x.m.d <= now);
+  pick.sort((a, b) => all ? a.m.d - b.m.d : (ti(a.m) - ti(b.m) || b.m.f - a.m.f || a.m.r - b.m.r));
+  return pick.map(x => x.c);
+}
+
+function startTest(all) {
+  testMode = true;
+  curDeck = { id: '', title: 'Тест', kind: 'test', cards: [] };
+  cards = testCards(all);
+  queue = cards.slice();
+  testTotal = queue.length; testDone = 0; testRetry = new Set();
+  pos = 0; flipped = false; editing = false; assocShown = false; shownCard = null;
+  render();
+}
+
+function applyTestUi() {
+  document.querySelectorAll('#vCards .mode-seg, #shuffle, #restore').forEach(e => e.classList.toggle('hidden', testMode));
+  $('goRating').classList.toggle('hidden', !testMode);
+  $('learned').textContent = testMode ? '↑ Помню' : '↑ Выучил';
+}
+
+// Ответ: быстро пролистнул (быстрее 1,25 с) или смахнул вверх — помню; медленно — не помню.
+// Не вспомненная карточка один раз возвращается в конец очереди этого теста.
+function testAnswer(ok) {
+  const c = queue[pos];
+  if (!c) return;
+  const now = Date.now(), mem = memAll(), id = memId(c);
+  const m = mem[id] || { f: now, r: 0 };
+  if (ok) { m.r += 1; m.d = now + intervalOf(m, now); } else { m.r = 0; m.d = now; }
+  m.l = now;
+  mem[id] = m;
+  store.set('pt-mem', mem);
+  queue.splice(pos, 1);
+  if (!ok && !testRetry.has(id)) { testRetry.add(id); queue.push(c); } else testDone++;
+  if (pos >= queue.length) pos = 0;
+  shownCard = null; flipped = false; editing = false; assocShown = false;
+  render();
+  playCurrent();
+}
+function testFlip() {
+  const c = queue[pos];
+  const t = leaveAt || performance.now();
+  leaveAt = 0;
+  if (c) testAnswer(c === shownCard && t - shownAt < FAST_MS);
+}
+
+function testStats() {
+  $('fill').style.width = (testTotal ? Math.round(testDone / testTotal * 100) : 0) + '%';
+  return `пройдено ${testDone} из ${testTotal}`;
+}
+function dueText(ms) {
+  if (ms <= 0) return 'пора';
+  const h = Math.ceil(ms / 36e5);
+  return h < 24 ? `через ${h} ч` : `через ${Math.round(h / 24)} дн`;
+}
+function renderTestEnd(stat) {
+  const mem = memAll();
+  const ds = allLearnedCards().map(c => (mem[memId(c)] || {}).d).filter(Boolean);
+  $('pic').textContent = ds.length ? '✅' : '🧠';
+  $('pic').className = 'pic';
+  setWord(ds.length ? (testTotal ? 'Тест пройден' : 'Пока нечего повторять') : 'Нет выученных карточек', false);
+  $('sub').innerHTML = ds.length
+    ? `Следующий повтор: ${dueText(Math.min(...ds) - Date.now())}<div class="row" style="margin-top:14px"><button data-act="testAll">Повторить все выученные</button></div>`
+    : 'Выучи карточки в «Словах» или «Фразах» — они появятся здесь.';
+  $('details').innerHTML = '';
+  $('counter').textContent = stat;
+}
+
+// Рейтинг: три отдела памяти, внутри — от лучше всего запомненных
+function renderRating() {
+  const now = Date.now(), mem = memAll();
+  const items = allLearnedCards().map(c => ({ c, m: mem[memId(c)] || { f: now, r: 0, d: now } }));
+  let html = '';
+  TIERS.forEach(t => {
+    const g = items.filter(x => tierOf(x.m, now) === t).sort((a, b) => b.m.r - a.m.r || a.m.d - b.m.d);
+    html += `<h2>${t.title} · ${g.length}</h2><div class="list-hint">${t.hint}</div>`;
+    g.forEach(({ c, m }) => {
+      html += `<div class="ph-item"><div class="ph-text"><div class="ph-pt">${esc(c.front)}</div><div class="ph-tr">${esc(c.tr)}</div></div><div class="rank">★ ${m.r}<div class="due">${dueText(m.d - now)}</div></div></div>`;
+    });
+  });
+  $('ratingList').innerHTML = html;
+}
 
 // ===== Фразы по темам =====
 function buildTopicMenu() {
@@ -1130,6 +1294,8 @@ $('goAdd').onclick = () => { showAddPin(); $('addOut').innerHTML = ''; go('add')
 // ===== Главное меню =====
 $('goTopics').onclick = () => go('topics');
 $('goResume').onclick = resume;
+$('goTest').onclick = () => { startTest(false); go('cards'); playCurrent(); };
+$('goRating').onclick = () => { stopClip(); renderRating(); go('rating'); };
 $('goPhrases').onclick = () => {
   if (!phrasesBuilt) { buildTopicMenu(); phrasesBuilt = true; }
   go('phrases');
