@@ -81,14 +81,14 @@
   .topic-tile .nm { font-size: 15px; font-weight: 650; }
   .topic-tile .cnt { font-size: 12.5px; color: var(--muted); margin-top: 4px; }
 
-  #sides {
-    background: #ebe6da; padding: 4px; border-radius: 16px; gap: 4px;
+  .seg {
+    background: #ebe6da; padding: 4px; border-radius: 16px; gap: 4px; flex: 0 0 auto;
   }
-  #sides button {
+  .seg button {
     flex: 1; border: none; box-shadow: none; background: transparent; color: var(--muted);
     font-size: 14px; padding: 9px 8px; border-radius: 12px;
   }
-  #sides button.active { background: var(--surface); color: var(--ink); box-shadow: var(--shadow-sm); font-weight: 600; }
+  .seg button.active { background: var(--surface); color: var(--ink); box-shadow: var(--shadow-sm); font-weight: 600; }
 
   .bar { height: 6px; background: #e8e3d7; border-radius: 6px; overflow: hidden; }
   #fill { height: 100%; width: 0; background: linear-gradient(90deg, var(--accent-2), var(--accent)); border-radius: 6px; transition: width .35s ease; }
@@ -111,6 +111,8 @@
     display: flex; flex-direction: column; align-items: center; justify-content: center;
     padding: 14px 20px 18px; text-align: center;
   }
+  .word.long { font-size: 22px; }
+  .word.long .spk-abs { position: static; transform: none; margin: 0 0 0 6px; padding: 4px 8px; font-size: 16px; }
   .word { display: inline-block; position: relative; max-width: 100%; font-size: 28px; font-weight: 650; letter-spacing: -.3px; line-height: 1.2; word-break: break-word; }
   .spk {
     flex: 0 0 auto; padding: 4px 8px; margin-left: 6px; font-size: 16px; border-radius: 10px;
@@ -171,6 +173,7 @@
     margin: 0; width: 40px; height: 40px; padding: 0; border-radius: 50%;
     display: grid; place-items: center; font-size: 16px; flex: 0 0 40px;
   }
+  #topicDetail { flex: 1 1 auto; min-height: 0; }
   #topicDetail h2 { font-size: 18px; font-weight: 700; margin: 6px 4px 12px; letter-spacing: -.2px; }
   .hidden { display: none !important; }
 
@@ -188,7 +191,7 @@
 
   <!-- Главное меню -->
   <div id="vHome" class="view menu on">
-    <button class="menu-btn" id="goTopics" data-ico="🃏">Карточки</button>
+    <button class="menu-btn" id="goTopics" data-ico="🃏">Слова</button>
     <button class="menu-btn" id="goPhrases" data-ico="💬">Фразы по темам</button>
     <button class="menu-btn" id="goAdd" data-ico="➕">Добавить</button>
   </div>
@@ -209,7 +212,8 @@
 
   <!-- Карточки -->
   <div id="vCards" class="view">
-    <div class="row" id="sides">
+    <div class="row seg mode-seg"><button data-mode="cards">🃏 Карточки</button><button data-mode="list">📋 Список</button></div>
+    <div class="row seg" id="sides">
       <button id="sidePt">🇧🇷 Португальский</button>
       <button id="sideRu">🇷🇺 Русский</button>
     </div>
@@ -241,9 +245,10 @@
     <div id="topicMenu" class="grid"></div>
   </div>
 
-  <!-- Фразы: список одной темы -->
-  <div id="vPhraseTopic" class="view scroll">
-    <div id="topicDetail"></div>
+  <!-- Список одной темы (слова или фразы) -->
+  <div id="vPhraseTopic" class="view">
+    <div class="row seg mode-seg"><button data-mode="cards">🃏 Карточки</button><button data-mode="list">📋 Список</button></div>
+    <div id="topicDetail" class="scroll"></div>
   </div>
 </div>
 
@@ -260,8 +265,8 @@ let CONJ = {};
 let PHRASES = [];
 let TOPICS = [];         // колоды по темам
 let phrasesBuilt = false;
-let phraseIdx = 0;
-let stage = 0;           // индекс текущей темы карточек
+// Открытый набор: слова (kind 'words') или фразы темы (kind 'phrases'), показанные карточками или списком
+let curDeck = { id: '', title: '', kind: 'words', cards: [] };
 let cards = [];
 let queue = [];
 let pos = 0;
@@ -284,10 +289,10 @@ const store = {
 };
 
 function keyOf(c) { return normKey(c.front); }
-function topicId() { return TOPICS[stage].id; }
-function picFor(c) { return PICS[normKey(c.front)] || '✨'; }
+function topicId() { return curDeck.id; }
+function picFor(c) { return c.pic || PICS[normKey(c.front)] || '✨'; }
 function isNumber(p) { return /^\d+$/.test(p); }
-function translitOf(c) { return TRANS[keyOf(c)] || ''; }
+function translitOf(c) { return c.tl || TRANS[keyOf(c)] || ''; }
 function conjOf(c) { return CONJ[keyOf(c)] || null; }
 function getAssoc(c) {
   const o = overrides[keyOf(c)];
@@ -297,6 +302,7 @@ function getAssoc(c) {
 // Файлы озвучки: c.a — базовое имя записи слова, c.cj — спряжения
 function clipFor(c, kind) {
   if (kind === 'conj') return c.cj ? `audio/${c.cj}.mp3` : null;
+  if (kind === 'f' && c.clip) return c.clip;
   return c.a ? `audio/${c.a}_${kind}.mp3` : null;
 }
 
@@ -353,10 +359,9 @@ function playCurrent() {
 // ===== Навигация между экранами =====
 function titleOf(name) {
   if (name === 'home') return 'Португальский';
-  if (name === 'topics') return 'Карточки';
-  if (name === 'cards') return TOPICS[stage] ? TOPICS[stage].title : '';
+  if (name === 'topics') return 'Слова';
+  if (name === 'cards' || name === 'phraseTopic') return curDeck.title;
   if (name === 'phrases') return 'Фразы по темам';
-  if (name === 'phraseTopic') return PHRASES[phraseIdx] ? PHRASES[phraseIdx].title : '';
   if (name === 'add') return 'Добавить';
   return '';
 }
@@ -366,6 +371,7 @@ function show(name) {
   $(VIEWS[name]).classList.add('on');
   $('back').classList.toggle('hidden', name === 'home');
   $('ttl').textContent = titleOf(name);
+  if (name === 'cards' || name === 'phraseTopic') buildModeSeg();
 }
 
 function go(name) { stack.push(name); show(name); }
@@ -381,15 +387,75 @@ function buildTopics() {
   TOPICS.forEach((t, i) => {
     const b = document.createElement('button');
     b.className = 'topic-tile';
-    b.innerHTML = `<span class="ico">${t.icon || DECK_ICONS[t.id] || '📌'}</span><span class="nm">${esc(t.title)}</span><span class="cnt">${t.cards.length} карточек</span>`;
-    b.onclick = () => openCards(i);
+    b.innerHTML = `<span class="ico">${t.icon || DECK_ICONS[t.id] || '📌'}</span><span class="nm">${esc(t.title)}</span><span class="cnt">${t.cards.length} ${plural(t.cards.length, 'слово', 'слова', 'слов')}</span>`;
+    b.onclick = () => openWords(i);
     g.appendChild(b);
   });
 }
 
-function openCards(i) {
-  switchStage(i);
-  go('cards');
+// Склонение: 1 слово, 2 слова, 5 слов
+function plural(n, one, few, many) {
+  const a = n % 10, b = n % 100;
+  if (a === 1 && b !== 11) return one;
+  if (a >= 2 && a <= 4 && (b < 12 || b > 14)) return few;
+  return many;
+}
+
+// Вид набора (карточки или список) запоминается отдельно для слов и для фраз
+function modeOf(kind) { return store.get('pt-mode-' + kind, kind === 'phrases' ? 'list' : 'cards'); }
+function screenFor(kind) { return modeOf(kind) === 'list' ? 'phraseTopic' : 'cards'; }
+
+function openWords(i) {
+  const t = TOPICS[i];
+  openDeck({ id: t.id, title: t.title, kind: 'words', cards: t.cards });
+}
+
+// Фраза в виде карточки: та же раскладка, что у слова
+function phraseCards(ti) {
+  const t = PHRASES[ti];
+  const pic = t.icon || TOPIC_ICONS[ti] || '💬';
+  return t.items.map((it, ii) => ({
+    front: it.pt, tr: it.tr, tl: it.tl, assoc: '', ex: '', pic,
+    clip: `audio/ph_${pad2(ti + 1)}_${pad2(ii + 1)}.mp3`,
+  }));
+}
+
+function openDeck(deck) {
+  curDeck = deck;
+  switchStage();
+  renderList();
+  go(screenFor(deck.kind));
+}
+
+function buildModeSeg() {
+  const m = modeOf(curDeck.kind);
+  document.querySelectorAll('.mode-seg button').forEach(b => b.classList.toggle('active', b.dataset.mode === m));
+}
+
+document.querySelectorAll('.mode-seg button').forEach(b => b.onclick = () => {
+  if (modeOf(curDeck.kind) === b.dataset.mode) return;
+  store.set('pt-mode-' + curDeck.kind, b.dataset.mode);
+  stopClip();
+  const name = screenFor(curDeck.kind);
+  stack[stack.length - 1] = name;
+  show(name);
+  if (name === 'cards') playCurrent();
+});
+
+// Список: каждая строка — португальский текст, транскрипция, перевод и 🔊
+function renderList() {
+  const d = $('topicDetail');
+  d.innerHTML = '';
+  const h = document.createElement('h2');
+  h.textContent = curDeck.title;
+  d.appendChild(h);
+  curDeck.cards.forEach(c => {
+    const row = document.createElement('div');
+    row.className = 'ph-item';
+    row.innerHTML = `<div class="ph-text"><div class="ph-pt">${esc(c.front)}</div><div class="ph-tl">${esc(translitOf(c))}</div><div class="ph-tr">${esc(c.tr)}</div></div><button class="spk" data-src="${esc(clipFor(c, 'f') || '')}">🔊</button>`;
+    d.appendChild(row);
+  });
+  d.scrollTop = 0;
 }
 
 function buildSides() {
@@ -416,6 +482,7 @@ function updateStats() {
 // Кнопка 🔊 стоит справа от слова и не сдвигает его с центра
 function setWord(text, withSpeaker) {
   $('word').textContent = text;
+  $('word').parentNode.classList.toggle('long', String(text).length > 16);
   $('wspk').classList.toggle('hidden', !withSpeaker);
 }
 
@@ -438,6 +505,7 @@ function conjHtml(c) {
 // После нажатия видна ассоциация с маленькой кнопкой ✏️; в режиме правки — поле ввода.
 // При каждом перевороте и переходе на другую карточку ассоциация снова скрывается.
 function assocBlock(c) {
+  if (!getAssoc(c) && !editing && c.clip) return '';
   if (!assocShown && !editing) {
     return `<button class="mini show-assoc" data-act="showAssoc">Показать ассоциацию</button>`;
   }
@@ -567,9 +635,9 @@ document.addEventListener('click', e => {
   const b = e.target.closest('.spk');
   if (!b) return;
   e.stopPropagation();
-  if (b.dataset.src) {
+  if (b.dataset.src !== undefined) {
     const pt = b.closest('.ph-item') && b.closest('.ph-item').querySelector('.ph-pt');
-    return playClip(b.dataset.src, pt ? pt.textContent : '');
+    return playClip(b.dataset.src || null, pt ? pt.textContent : '');
   }
   const c = queue[pos];
   if (c) playClip(clipFor(c, b.dataset.k), speechFor(c, b.dataset.k));
@@ -615,9 +683,8 @@ function swipeOut(x, y, action) {
   }, 200);
 }
 
-function switchStage(i) {
-  stage = i;
-  cards = TOPICS[i] ? TOPICS[i].cards : [];
+function switchStage() {
+  cards = curDeck.cards;
   learned = new Set(store.get('pt-learned-' + topicId(), []));
   overrides = store.get('pt-assoc-' + topicId(), {});
   pos = 0;
@@ -665,28 +732,14 @@ function buildTopicMenu() {
   PHRASES.forEach((t, ti) => {
     const b = document.createElement('button');
     b.className = 'topic-tile';
-    b.innerHTML = `<span class="ico">${t.icon || TOPIC_ICONS[ti] || '📌'}</span><span class="nm">${esc(t.title)}</span><span class="cnt">${t.items.length} фраз</span>`;
+    b.innerHTML = `<span class="ico">${t.icon || TOPIC_ICONS[ti] || '📌'}</span><span class="nm">${esc(t.title)}</span><span class="cnt">${t.items.length} ${plural(t.items.length, 'фраза', 'фразы', 'фраз')}</span>`;
     b.onclick = () => openPhraseTopic(ti);
     m.appendChild(b);
   });
 }
 
 function openPhraseTopic(ti) {
-  phraseIdx = ti;
-  const t = PHRASES[ti];
-  const d = $('topicDetail');
-  d.innerHTML = '';
-  const h = document.createElement('h2');
-  h.textContent = t.title;
-  d.appendChild(h);
-  t.items.forEach((it, ii) => {
-    const row = document.createElement('div');
-    row.className = 'ph-item';
-    row.innerHTML = `<div class="ph-text"><div class="ph-pt">${esc(it.pt)}</div><div class="ph-tl">${esc(it.tl)}</div><div class="ph-tr">${esc(it.tr)}</div></div><button class="spk" data-src="audio/ph_${pad2(ti + 1)}_${pad2(ii + 1)}.mp3">🔊</button>`;
-    d.appendChild(row);
-  });
-  $('vPhraseTopic').scrollTop = 0;
-  go('phraseTopic');
+  openDeck({ id: 'ph_' + ti, title: PHRASES[ti].title, kind: 'phrases', cards: phraseCards(ti) });
 }
 
 // ===== Добавить =====
