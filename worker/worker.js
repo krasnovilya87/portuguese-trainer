@@ -86,9 +86,13 @@ const PIC_LIMIT = 40; // картинок в сутки, чтобы не вый�
 const PIC_STYLE = 'simple flat illustration, 2-3 soft colors, clean thick outlines, minimal details, ' +
   'one clear central subject, plain white background, no text, no letters, icon style';
 const PIC_SYSTEM = 'You turn a memory association (usually in Russian) for a Portuguese word or phrase ' +
-  'into a short English prompt for an image model. Describe ONE simple, concrete, easy-to-recognise scene ' +
-  'in at most 20 words; for a phrase, show the situation it describes. No text or letters in the picture. ' +
-  'Output only the prompt.';
+  'into an English prompt for an image model. Keep the user\'s own images and characters exactly; do not ' +
+  'replace them with generic ones. Describe one concrete scene in at most 40 words; for a phrase, show the ' +
+  'situation it describes. No text or letters in the picture. Output only the prompt.';
+// Своё описание картинки: переводим почти дословно, сохраняя все детали
+const PIC_DESC_SYSTEM = 'Translate the user\'s description of a picture (usually in Russian, often dictated by voice) ' +
+  'into an English prompt for an image model. Keep every object, character, action, color, size and position ' +
+  'the user mentions; add nothing new; drop filler words. At most 80 words. Output only the prompt.';
 const picId = (k, h) => /^[\p{L}\p{N}]{1,120}$/u.test(k) && /^[0-9a-f]{1,16}$/.test(h);
 
 async function picTables(db) {
@@ -108,17 +112,20 @@ async function getPic(db, url) {
 
 export async function makePic(body, env) {
   const word = String(body.word || '').slice(0, 200), assoc = String(body.assoc || '').trim().slice(0, 500);
-  if (!assoc) return { error: 'empty' };
+  const desc = String(body.desc || '').trim().slice(0, 1500);
+  if (!assoc && !desc) return { error: 'empty' };
   await picTables(env.DB);
   const d = new Date().toISOString().slice(0, 10);
   const day = await env.DB.prepare('SELECT n FROM pic_day WHERE d = ?1').bind(d).first();
   if (day && day.n >= PIC_LIMIT) return { error: 'limit' };
   await env.DB.prepare('INSERT INTO pic_day (d, n) VALUES (?1, 1) ON CONFLICT(d) DO UPDATE SET n = n + 1').bind(d).run();
   const llm = await env.AI.run('@cf/meta/llama-3.1-8b-instruct-fast', {
-    messages: [{ role: 'system', content: PIC_SYSTEM }, { role: 'user', content: `Word or phrase: ${word}\nAssociation: ${assoc}` }],
-    max_tokens: 60,
+    messages: desc
+      ? [{ role: 'system', content: PIC_DESC_SYSTEM }, { role: 'user', content: desc }]
+      : [{ role: 'system', content: PIC_SYSTEM }, { role: 'user', content: `Word or phrase: ${word}\nAssociation: ${assoc}` }],
+    max_tokens: desc ? 200 : 100,
   });
-  const scene = String(llm && llm.response || assoc).trim().replace(/^["']|["']$/g, '');
+  const scene = String(llm && llm.response || desc || assoc).trim().replace(/^["']|["']$/g, '');
   const img = await env.AI.run('@cf/black-forest-labs/flux-1-schnell', { prompt: `${scene}. ${PIC_STYLE}`, steps: 4 });
   return { scene, image: img.image };
 }

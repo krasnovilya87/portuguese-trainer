@@ -116,6 +116,23 @@
   .pic.ai { position: relative; flex-direction: column; overflow: hidden; }
   .pic.ai.open { background: #fff; }
   .pic img { height: 100%; width: 100%; object-fit: contain; pointer-events: none; }
+  .pic { position: relative; }
+  .pic-desc-btn {
+    position: absolute; right: 8px; bottom: 8px; padding: 5px 10px; font-size: 13px; line-height: 1.2;
+    background: rgba(255,255,255,.9); border: 1px solid var(--line); border-radius: 10px; box-shadow: none; color: var(--ink);
+  }
+  #picDescBox {
+    position: fixed; inset: 0; z-index: 50; background: rgba(0,0,0,.45);
+    display: flex; align-items: flex-end; justify-content: center; padding: 12px;
+  }
+  #picDescBox.hidden { display: none; }
+  #picDescBox .sheet {
+    width: 100%; max-width: 560px; background: var(--surface); border-radius: 20px; padding: 16px;
+    box-shadow: var(--shadow); margin-bottom: env(safe-area-inset-bottom);
+  }
+  #picDescBox h3 { margin: 0 0 4px; font-size: 17px; }
+  #picDescBox .ta { min-height: 130px; margin-top: 8px; }
+  #picMic.rec { background: #d52b1e; color: #fff; border-color: #d52b1e; }
   .pic-hint { font-size: 13px; line-height: 1.3; color: var(--muted); margin-top: 8px; padding: 0 12px; text-align: center; }
   .txt {
     flex: 1 1 auto; min-height: 0; overflow: hidden;
@@ -294,6 +311,18 @@
   </div>
 </div>
 
+<div id="picDescBox" class="hidden">
+  <div class="sheet">
+    <h3>Описать картинку</h3>
+    <div class="pic-hint" id="picDescHint" style="margin:0;padding:0;text-align:left">Опиши, что должно быть нарисовано: кто, что делает, какие предметы и цвета.</div>
+    <textarea id="picDescText" class="ta" placeholder="Например: толстый кот в красной шляпе сидит на стуле и держит чашку кофе"></textarea>
+    <div class="row">
+      <button id="picMic">🎤 Диктовать</button>
+      <button id="picDescGo" class="primary">Нарисовать</button>
+      <button id="picDescCancel">Отмена</button>
+    </div>
+  </div>
+</div>
 <script>
 const TOPIC_ICONS = ['🛍️', '☕', '🏨', '🚌', '👋', '🗺️'];
 const DECK_ICONS = { numbers: '🔢', verbs: '🏃', nouns: '📦', adjs: '🎨', phrases: '💬' };
@@ -478,20 +507,78 @@ function shrinkPic(src, size = 384) {
     i.onerror = rej; i.src = src;
   });
 }
+// Своё описание картинки (надиктованное или набранное) — важнее ассоциации
+function picKey(c) { return keyOf(c).slice(0, 120); }
+function getPicDesc(c) { return String(store.get('pt-picdesc', {})[picKey(c)] || '').trim(); }
+// assoc === null — у карточки картинки нет (число или правка ассоциации)
 function renderPic(c, emoji, assoc) {
   const el = $('pic');
-  const open = assoc && picOpenCard === c;
-  el.className = 'pic' + (isNumber(emoji) ? ' num' : '') + (assoc ? ' ai' : '') + (open ? ' open' : '');
-  if (!assoc) { el.textContent = emoji; return; }
-  const k = keyOf(c).slice(0, 120), h = hashOf(assoc), id = k + '|' + h;
+  if (assoc === null) { el.className = 'pic' + (isNumber(emoji) ? ' num' : ''); el.textContent = emoji; return; }
+  const desc = getPicDesc(c);
+  const has = !!(assoc || desc);
+  const open = has && picOpenCard === c;
+  el.className = 'pic' + (has ? ' ai' : '') + (open ? ' open' : '');
+  const btn = `<button class="pic-desc-btn" data-act="picDesc">📝 ${desc ? 'Изменить описание' : 'Описать картинку'}</button>`;
+  if (!has) { el.innerHTML = `<span>${esc(emoji)}</span>` + btn; return; }
+  const k = picKey(c), h = hashOf(desc ? '\u0001' + desc : assoc), id = k + '|' + h;
   const cover = hint => `<span>${esc(emoji)}</span><span class="pic-hint">${esc(hint)}</span>`;
-  if (!open) { el.innerHTML = cover('🖼 нажми, чтобы открыть картинку'); return; }
-  if (picCache.has(id)) { el.innerHTML = `<img alt="" src="${picCache.get(id)}">`; return; }
-  el.innerHTML = cover(picBusy.get(id) || 'Загружаю…');
-  if (!picBusy.has(id)) loadPic(c, k, h, id, assoc);
+  if (!open) { el.innerHTML = cover('🖼 нажми, чтобы открыть картинку') + btn; return; }
+  if (picCache.has(id)) { el.innerHTML = `<img alt="" src="${picCache.get(id)}">` + btn; return; }
+  el.innerHTML = cover(picBusy.get(id) || 'Загружаю…') + btn;
+  if (!picBusy.has(id)) loadPic(c, k, h, id, assoc, desc);
 }
+
+// Окно «Описать картинку» с диктовкой (встроенное распознавание речи браузера)
+const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
+let picDescCard = null, rec = null;
+function openPicDesc() {
+  const c = queue[pos];
+  if (!c) return;
+  picDescCard = c;
+  $('picDescText').value = getPicDesc(c);
+  $('picMic').classList.toggle('hidden', !SpeechRec);
+  if (!SpeechRec) $('picDescHint').textContent = 'Чтобы продиктовать, нажми 🎤 на клавиатуре телефона.';
+  $('picDescBox').classList.remove('hidden');
+}
+function stopMic() { if (rec) { try { rec.stop(); } catch (e) {} } }
+function closePicDesc() { stopMic(); $('picDescBox').classList.add('hidden'); picDescCard = null; }
+$('picDescCancel').onclick = closePicDesc;
+$('picDescBox').onclick = e => { if (e.target.id === 'picDescBox') closePicDesc(); };
+$('picDescGo').onclick = () => {
+  const c = picDescCard;
+  if (!c) return closePicDesc();
+  const all = { ...store.get('pt-picdesc', {}) };
+  const text = $('picDescText').value.trim().slice(0, 1500);
+  if (text) all[picKey(c)] = text; else delete all[picKey(c)];
+  store.set('pt-picdesc', all);
+  closePicDesc();
+  if (queue[pos] === c) picOpenCard = text || getAssoc(c) ? c : null;
+  render();
+};
+$('picMic').onclick = () => {
+  if (rec) return stopMic();
+  const ta = $('picDescText');
+  const base = ta.value.trim() ? ta.value.trim() + ' ' : '';
+  let done = '';
+  rec = new SpeechRec();
+  rec.lang = 'ru-RU'; rec.continuous = true; rec.interimResults = true;
+  rec.onresult = e => {
+    let interim = '';
+    for (let i = e.resultIndex; i < e.results.length; i++) {
+      if (e.results[i].isFinal) done += e.results[i][0].transcript + ' ';
+      else interim += e.results[i][0].transcript;
+    }
+    ta.value = (base + done + interim).trim();
+  };
+  rec.onerror = e => { $('picDescHint').textContent = e.error === 'not-allowed'
+    ? 'Нет доступа к микрофону: разреши его в настройках браузера или нажми 🎤 на клавиатуре.'
+    : 'Не получилось распознать речь. Можно нажать 🎤 на клавиатуре телефона.'; };
+  rec.onend = () => { rec = null; $('picMic').classList.remove('rec'); $('picMic').textContent = '🎤 Диктовать'; };
+  try { rec.start(); } catch (e) { rec = null; return; }
+  $('picMic').classList.add('rec'); $('picMic').textContent = '⏹ Стоп';
+};
 function setPicStatus(id, text) { picBusy.set(id, text); render(); }
-async function loadPic(c, k, h, id, assoc) {
+async function loadPic(c, k, h, id, assoc, desc) {
   picBusy.set(id, 'Загружаю…');
   const url = `${PIC_API}?k=${encodeURIComponent(k)}&h=${h}`;
   const ok = await new Promise(res => { const i = new Image(); i.onload = () => res(true); i.onerror = () => res(false); i.src = url; });
@@ -501,7 +588,7 @@ async function loadPic(c, k, h, id, assoc) {
   setPicStatus(id, 'Рисую… (10–20 секунд)');
   try {
     const r = await fetch(PIC_API, { method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ pin, word: c.front, assoc }) });
+      body: JSON.stringify({ pin, word: c.front, assoc, desc }) });
     const d = await r.json().catch(() => ({}));
     if (!r.ok) throw new Error(d.error === 'limit' ? 'На сегодня лимит картинок исчерпан' : d.error === 'bad_pin' ? 'Неверный PIN' : 'Не получилось нарисовать');
     const small = await shrinkPic('data:image/jpeg;base64,' + d.image);
@@ -925,7 +1012,7 @@ function render() {
   if (c !== shownCard) { shownCard = c; shownAt = performance.now(); picOpenCard = null; }
   const p = picFor(c);
   const num = isNumber(p);
-  renderPic(c, p, num || editing ? '' : String(getAssoc(c) || '').trim());
+  renderPic(c, p, num || editing ? null : String(getAssoc(c) || '').trim());
   const translit = num ? '' : esc(translitOf(c));
   const conj = num ? '' : conjHtml(c);
   const ex = num ? '' : exampleHtml(c, true);
@@ -1011,6 +1098,7 @@ function markLearned() {
 // Действия кнопок ✏️ / Сохранить / Исходная / Отмена
 function handleAct(act) {
   const c = queue[pos];
+  if (act === 'picDesc') return openPicDesc();
   if (act === 'showAssoc') {
     assocShown = true;
     render();
@@ -1433,5 +1521,6 @@ async function init() {
 }
 init();
 </script>
+
 </body>
 </html>
