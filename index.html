@@ -118,7 +118,7 @@
   .pic img { height: 100%; width: 100%; object-fit: contain; pointer-events: none; }
   .pic { position: relative; }
   .pic-desc-btn {
-    position: absolute; right: 8px; bottom: 8px; padding: 5px 10px; font-size: 13px; line-height: 1.2;
+    position: absolute; right: 8px; top: 8px; width: 36px; height: 36px; padding: 0; font-size: 17px; line-height: 1;
     background: rgba(255,255,255,.9); border: 1px solid var(--line); border-radius: 10px; box-shadow: none; color: var(--ink);
   }
   #picDescBox {
@@ -518,7 +518,7 @@ function renderPic(c, emoji, assoc) {
   const has = !!(assoc || desc);
   const open = has && picOpenCard === c;
   el.className = 'pic' + (has ? ' ai' : '') + (open ? ' open' : '');
-  const btn = `<button class="pic-desc-btn" data-act="picDesc">📝 ${desc ? 'Изменить описание' : 'Описать картинку'}</button>`;
+  const btn = `<button class="pic-desc-btn" data-act="picDesc" title="${desc ? 'Изменить описание' : 'Описать картинку'}" aria-label="${desc ? 'Изменить описание' : 'Описать картинку'}">📝</button>`;
   if (!has) { el.innerHTML = `<span>${esc(emoji)}</span>` + btn; return; }
   const k = picKey(c), h = hashOf(desc ? '\u0001' + desc : assoc), id = k + '|' + h;
   const cover = hint => `<span>${esc(emoji)}</span><span class="pic-hint">${esc(hint)}</span>`;
