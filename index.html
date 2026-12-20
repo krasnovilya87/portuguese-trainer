@@ -186,6 +186,8 @@
     flex: 0 0 26px; width: 26px; height: 26px; border-radius: 50%; border: 2px solid var(--line);
     display: grid; place-items: center; font-size: 14px; color: transparent;
   }
+  #topicDetail .ph-item.sel { background: var(--accent-soft); border-color: #bfe0cd; box-shadow: inset 4px 0 0 var(--accent), var(--shadow-sm); }
+  .sel-tag { display: inline-block; margin-left: 6px; padding: 1px 7px; border-radius: 8px; font-size: 11.5px; font-weight: 600; color: #fff; background: var(--accent); vertical-align: middle; }
   .ph-item.pick .chk { background: var(--accent); border-color: var(--accent); color: #fff; }
   .hidden { display: none !important; }
 
@@ -203,6 +205,7 @@
 
   <!-- Главное меню -->
   <div id="vHome" class="view menu on">
+    <button class="menu-btn primary hidden" id="goResume" data-ico="▶️">Вернуться к изучению</button>
     <button class="menu-btn" id="goTopics" data-ico="🃏">Слова</button>
     <button class="menu-btn" id="goPhrases" data-ico="💬">Фразы по темам</button>
     <button class="menu-btn" id="goAdd" data-ico="➕">Добавить</button>
@@ -401,6 +404,7 @@ function onRemoteChange() {
   if (!TOPICS.length) return; // сайт ещё загружается: init прочитает свежие значения сам
   side = store.get('pt-side', side);
   buildSides();
+  showResume();
   const view = stack[stack.length - 1];
   if (view === 'cards' || view === 'phraseTopic') {
     const p = pos;
@@ -494,6 +498,7 @@ function show(name) {
   Object.values(VIEWS).forEach(id => $(id).classList.remove('on'));
   $(VIEWS[name]).classList.add('on');
   $('back').classList.toggle('hidden', name === 'home');
+  if (name === 'home') showResume();
   $('ttl').textContent = titleOf(name);
   if (name === 'cards' || name === 'phraseTopic') buildModeSeg();
 }
@@ -591,12 +596,47 @@ function renderList() {
   (selDraft ? curDeck.cards : [...rest, ...done]).forEach(c => {
     const row = document.createElement('div');
     const k = keyOf(c);
-    row.className = 'ph-item' + (!selDraft && learned.has(k) ? ' done' : '') + (selDraft && selDraft.has(k) ? ' pick' : '');
+    const isSel = !selDraft && selected.size > 0 && selected.has(k);
+    row.className = 'ph-item' + (!selDraft && learned.has(k) ? ' done' : '') + (selDraft && selDraft.has(k) ? ' pick' : '') + (isSel ? ' sel' : '');
     row.dataset.key = k;
-    row.innerHTML = (selDraft ? '<span class="chk">✓</span>' : '') + `<div class="ph-text"><div class="ph-pt">${esc(c.front)}</div><div class="ph-tl">${esc(translitOf(c))}</div><div class="ph-tr">${esc(c.tr)}</div></div><button class="spk" data-src="${esc(clipFor(c, 'f') || '')}">🔊</button>`;
+    row.innerHTML = (selDraft ? '<span class="chk">✓</span>' : '') + `<div class="ph-text"><div class="ph-pt">${esc(c.front)}${isSel ? '<span class="sel-tag">учу</span>' : ''}</div><div class="ph-tl">${esc(translitOf(c))}</div><div class="ph-tr">${esc(c.tr)}</div></div><button class="spk" data-src="${esc(clipFor(c, 'f') || '')}">🔊</button>`;
     d.appendChild(row);
   });
   d.scrollTop = top;
+}
+
+// «Вернуться к изучению»: запоминаем набор и карточку, на которой остановился
+function saveResume(c) {
+  if (!curDeck.id) return;
+  const v = { id: curDeck.id, title: curDeck.title, key: keyOf(c) };
+  const old = store.get('pt-last', null);
+  if (!old || old.id !== v.id || old.key !== v.key || old.title !== v.title) store.set('pt-last', v);
+}
+function showResume() {
+  const last = store.get('pt-last', null);
+  const b = $('goResume');
+  b.classList.toggle('hidden', !last);
+  if (last) b.textContent = `Вернуться к изучению · ${last.title}`;
+}
+function resume() {
+  const last = store.get('pt-last', null);
+  if (!last) return;
+  if (last.id.startsWith('ph_')) {
+    const ti = +last.id.slice(3);
+    if (!PHRASES[ti]) return;
+    openPhraseTopic(ti);
+  } else {
+    const i = TOPICS.findIndex(t => t.id === last.id);
+    if (i < 0) return;
+    openWords(i);
+  }
+  const idx = queue.findIndex(c => keyOf(c) === last.key);
+  if (idx >= 0) { pos = idx; render(); }
+  if (stack[stack.length - 1] === 'cards') playCurrent();
+  else {
+    const row = $('topicDetail').querySelector(`.ph-item[data-key="${CSS.escape(last.key)}"]`);
+    if (row) row.scrollIntoView({ block: 'center' });
+  }
 }
 
 function setLearned(key, on) {
@@ -756,6 +796,7 @@ function render() {
     $('counter').textContent = stat;
     return;
   }
+  saveResume(c);
   const p = picFor(c);
   const num = isNumber(p);
   $('pic').textContent = p;
@@ -1047,6 +1088,7 @@ $('goAdd').onclick = () => { showAddPin(); $('addOut').innerHTML = ''; go('add')
 
 // ===== Главное меню =====
 $('goTopics').onclick = () => go('topics');
+$('goResume').onclick = resume;
 $('goPhrases').onclick = () => {
   if (!phrasesBuilt) { buildTopicMenu(); phrasesBuilt = true; }
   go('phrases');
