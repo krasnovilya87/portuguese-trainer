@@ -299,6 +299,10 @@ let selected = new Set(); // слова, выбранные для изучен�
 let selDraft = null;      // выбор в процессе (режим «Выбрать для изучения»), иначе null
 let overrides = {};      // собственные ассоциации: ключ карточки -> текст
 let curAudio = null;
+// Быстрое пролистывание: 5 раз подряд быстрее 1,25 с — карточка считается выученной
+const FAST_MS = 1250, FAST_NEEDED = 5;
+let fastCounts = {};     // ключ карточки -> сколько раз подряд её пролистнули быстро
+let shownKey = null, shownAt = 0, leaveAt = 0;
 let stack = ['home'];
 
 const $ = id => document.getElementById(id);
@@ -746,6 +750,7 @@ function buildSides() {
 }
 
 function saveLearned() { store.set('pt-learned-' + topicId(), [...learned]); }
+function saveFast() { store.set('pt-fast-' + topicId(), fastCounts); }
 function saveOverrides() { store.set('pt-assoc-' + topicId(), overrides); }
 
 function rebuildQueue() {
@@ -815,6 +820,7 @@ function render() {
     return;
   }
   saveResume(c);
+  if (keyOf(c) !== shownKey) { shownKey = keyOf(c); shownAt = performance.now(); }
   const p = picFor(c);
   const num = isNumber(p);
   $('pic').textContent = p;
@@ -869,14 +875,28 @@ function goTo(newPos) {
   playCurrent();
 }
 
-function next() { goTo(pos + 1); }
-function prev() { goTo(pos - 1); }
+// Засчитывает уход с текущей карточки; true — набрано 5 быстрых пролистываний подряд
+function countFast() {
+  const c = queue[pos];
+  const t = leaveAt || performance.now();
+  leaveAt = 0;
+  if (!c || keyOf(c) !== shownKey) return false;
+  const k = keyOf(c);
+  const n = t - shownAt < FAST_MS ? (fastCounts[k] || 0) + 1 : 0;
+  if (n) fastCounts[k] = n; else delete fastCounts[k];
+  if (n >= FAST_NEEDED) { delete fastCounts[k]; saveFast(); return true; }
+  saveFast();
+  return false;
+}
+function next() { if (countFast()) markLearned(); else goTo(pos + 1); }
+function prev() { if (countFast()) markLearned(); else goTo(pos - 1); }
 
 function markLearned() {
   const c = queue[pos];
   if (!c) return;
   learned.add(keyOf(c));
   saveLearned();
+  if (fastCounts[keyOf(c)]) { delete fastCounts[keyOf(c)]; saveFast(); }
   flipped = false;
   editing = false; assocShown = false;
   rebuildQueue();
@@ -946,6 +966,7 @@ card.addEventListener('pointerup', e => {
   drag = null;
   if (Math.abs(dx) < 10 && Math.abs(dy) < 10) { resetCard(); flip(); return; }
   if (Math.abs(dx) > Math.abs(dy)) {
+    if (Math.abs(dx) > 60) leaveAt = performance.now();
     if (dx < -60) return swipeOut(-window.innerWidth, 0, next);
     if (dx > 60) return swipeOut(window.innerWidth, 0, prev);
   } else if (dy < -60) {
@@ -972,6 +993,8 @@ function switchStage() {
   cards = deckCards();
   learned = new Set(store.get('pt-learned-' + topicId(), []));
   overrides = store.get('pt-assoc-' + topicId(), {});
+  fastCounts = store.get('pt-fast-' + topicId(), {});
+  shownKey = null;
   pos = 0;
   flipped = false;
   editing = false; assocShown = false;
