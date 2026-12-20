@@ -2,6 +2,7 @@
 
     python make_edge_audio.py          # every clip the site plays
     python make_edge_audio.py --missing # only clips that do not exist yet
+    python make_edge_audio.py --paths audio/a.mp3 audio/b.mp3
 
 No key needed. Writes mp3 under the same names, so the site needs no changes.
 """
@@ -51,6 +52,10 @@ async def main():
     todo = jobs()
     if "--missing" in sys.argv:
         todo = [(p, t) for p, t in todo if not os.path.exists(os.path.join(BASE, p))]
+    if "--paths" in sys.argv:
+        # only the given files (used by the GitHub Action for clips the Worker just added)
+        want = {p.replace("\\", "/") for p in sys.argv[sys.argv.index("--paths") + 1:]}
+        todo = [(p, t) for p, t in todo if p in want]
     for n, (path, text) in enumerate(todo, start=1):
         for attempt in range(3):
             try:

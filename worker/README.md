@@ -11,6 +11,9 @@
 
 Если Google не отдал озвучку, сайт прочитает слово встроенным голосом браузера.
 
+Сразу после коммита GitHub Action `.github/workflows/edge-voice.yml` переозвучивает новые mp3
+голосом edge-tts pt-BR-AntonioNeural, как и всю библиотеку (`make_edge_audio.py`).
+
 ## Что понадобится
 
 - **Ключ Gemini API** из Google AI Studio. На бесплатном тарифе есть дневные лимиты,

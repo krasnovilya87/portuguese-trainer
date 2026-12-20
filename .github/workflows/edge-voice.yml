@@ -1,0 +1,55 @@
+# New clips from the "Добавить" button come voiced by Google Translate (the Worker has no edge-tts).
+# This re-voices every mp3 added by a push with edge-tts pt-BR-AntonioNeural, like the rest of the library.
+name: Edge voice for new audio
+
+on:
+  push:
+    branches: [main]
+    paths: ['audio/**']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: edge-voice
+  cancel-in-progress: false
+
+jobs:
+  voice:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Find added clips
+        id: files
+        run: |
+          before="${{ github.event.before }}"
+          if [ -z "$before" ] || ! git cat-file -e "$before^{commit}" 2>/dev/null; then before="HEAD~1"; fi
+          files=$(git diff --name-only --diff-filter=A "$before" HEAD -- 'audio/*.mp3' | tr '\n' ' ')
+          echo "list=$files" >> "$GITHUB_OUTPUT"
+          echo "Added: $files"
+
+      - uses: actions/setup-python@v5
+        if: steps.files.outputs.list != ''
+        with:
+          python-version: '3.12'
+
+      - name: Re-voice with edge-tts
+        if: steps.files.outputs.list != ''
+        run: |
+          pip install -q edge-tts
+          python make_edge_audio.py --paths ${{ steps.files.outputs.list }}
+
+      - name: Commit
+        if: steps.files.outputs.list != ''
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add audio
+          if git diff --cached --quiet; then exit 0; fi
+          git commit -m "Edge voice for new audio"
+          for i in 1 2 3; do git pull --rebase && git push && exit 0; sleep 5; done
+          exit 1
