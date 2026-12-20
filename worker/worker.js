@@ -22,13 +22,20 @@ export default {
     const cors = corsHeaders(req, env);
     if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: cors });
     const url = new URL(req.url);
-    if (req.method !== 'POST' || (url.pathname !== '/add' && url.pathname !== '/state')) {
+    if (req.method === 'GET' && url.pathname === '/pic') return getPic(env.DB, url);
+    if (req.method !== 'POST' || !['/add', '/state', '/pic', '/pic/save'].includes(url.pathname)) {
       return json({ error: 'not_found' }, 404, cors);
     }
     let body;
     try { body = await req.json(); } catch (e) { return json({ error: 'bad_json' }, 400, cors); }
     if (!env.APP_PIN || String(body.pin || '') !== String(env.APP_PIN)) {
       return json({ error: 'bad_pin' }, 401, cors);
+    }
+    if (url.pathname === '/pic' || url.pathname === '/pic/save') {
+      try {
+        const r = url.pathname === '/pic' ? await makePic(body, env) : await savePic(env.DB, body);
+        return json(r, r.error ? 400 : 200, cors);
+      } catch (e) { return json({ error: 'failed', detail: String(e && e.message || e) }, 500, cors); }
     }
     if (url.pathname === '/state') {
       try { return json(await syncState(env.DB, body.items), 200, cors); }
@@ -69,6 +76,59 @@ export async function syncState(db, items) {
   }
   const { results } = await db.prepare('SELECT k, v, t FROM state').all();
   return { items: results };
+}
+
+// ===== Картинки-ассоциации (Workers AI + D1) =====
+// Картинка привязана к карточке (k) и к тексту ассоциации (h — его хеш, считает сайт):
+// поменял ассоциацию — будет новая картинка. Сайт сам уменьшает картинку до ~30 КБ
+// и сохраняет её через /pic/save, а показывает через GET /pic?k=…&h=… (кешируется навсегда).
+const PIC_LIMIT = 40; // картинок в сутки, чтобы не выйти за бесплатную квоту Workers AI
+const PIC_STYLE = 'simple flat illustration, 2-3 soft colors, clean thick outlines, minimal details, ' +
+  'one clear central subject, plain white background, no text, no letters, icon style';
+const PIC_SYSTEM = 'You turn a memory association (usually in Russian) for a Portuguese word or phrase ' +
+  'into a short English prompt for an image model. Describe ONE simple, concrete, easy-to-recognise scene ' +
+  'in at most 20 words; for a phrase, show the situation it describes. No text or letters in the picture. ' +
+  'Output only the prompt.';
+const picId = (k, h) => /^[\p{L}\p{N}]{1,120}$/u.test(k) && /^[0-9a-f]{1,16}$/.test(h);
+
+async function picTables(db) {
+  await db.exec('CREATE TABLE IF NOT EXISTS pics (k TEXT NOT NULL, h TEXT NOT NULL, img TEXT NOT NULL, PRIMARY KEY (k, h))');
+  await db.exec('CREATE TABLE IF NOT EXISTS pic_day (d TEXT PRIMARY KEY, n INTEGER NOT NULL)');
+}
+
+async function getPic(db, url) {
+  const k = url.searchParams.get('k') || '', h = url.searchParams.get('h') || '';
+  if (!db || !picId(k, h)) return new Response('bad', { status: 400 });
+  await picTables(db);
+  const row = await db.prepare('SELECT img FROM pics WHERE k = ?1 AND h = ?2').bind(k, h).first();
+  if (!row) return new Response('none', { status: 404, headers: { 'Cache-Control': 'no-store' } });
+  const bytes = Uint8Array.from(atob(row.img), ch => ch.charCodeAt(0));
+  return new Response(bytes, { headers: { 'Content-Type': 'image/jpeg', 'Cache-Control': 'public, max-age=31536000, immutable' } });
+}
+
+export async function makePic(body, env) {
+  const word = String(body.word || '').slice(0, 200), assoc = String(body.assoc || '').trim().slice(0, 500);
+  if (!assoc) return { error: 'empty' };
+  await picTables(env.DB);
+  const d = new Date().toISOString().slice(0, 10);
+  const day = await env.DB.prepare('SELECT n FROM pic_day WHERE d = ?1').bind(d).first();
+  if (day && day.n >= PIC_LIMIT) return { error: 'limit' };
+  await env.DB.prepare('INSERT INTO pic_day (d, n) VALUES (?1, 1) ON CONFLICT(d) DO UPDATE SET n = n + 1').bind(d).run();
+  const llm = await env.AI.run('@cf/meta/llama-3.1-8b-instruct-fast', {
+    messages: [{ role: 'system', content: PIC_SYSTEM }, { role: 'user', content: `Word or phrase: ${word}\nAssociation: ${assoc}` }],
+    max_tokens: 60,
+  });
+  const scene = String(llm && llm.response || assoc).trim().replace(/^["']|["']$/g, '');
+  const img = await env.AI.run('@cf/black-forest-labs/flux-1-schnell', { prompt: `${scene}. ${PIC_STYLE}`, steps: 4 });
+  return { scene, image: img.image };
+}
+
+async function savePic(db, body) {
+  const k = String(body.k || ''), h = String(body.h || ''), img = String(body.img || '');
+  if (!picId(k, h) || !img || img.length > 300000 || !/^[A-Za-z0-9+/=]+$/.test(img)) return { error: 'bad_pic' };
+  await picTables(db);
+  await db.prepare('INSERT OR REPLACE INTO pics (k, h, img) VALUES (?1, ?2, ?3)').bind(k, h, img).run();
+  return { ok: true };
 }
 
 function corsHeaders(req, env) {

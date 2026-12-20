@@ -107,6 +107,10 @@
     background: radial-gradient(120% 90% at 50% 0%, #fbf8f1 0%, #efe9dc 100%);
   }
   .pic.num { font-size: clamp(56px, 12vh, 96px); font-weight: 750; color: var(--ink); }
+  .pic.ai { position: relative; flex-direction: column; overflow: hidden; }
+  .pic.ai.open { background: #fff; }
+  .pic img { height: 100%; width: 100%; object-fit: contain; pointer-events: none; }
+  .pic-hint { font-size: 13px; line-height: 1.3; color: var(--muted); margin-top: 8px; padding: 0 12px; text-align: center; }
   .txt {
     flex: 1 1 auto; min-height: 0; overflow: hidden;
     display: flex; flex-direction: column; align-items: center; justify-content: center;
@@ -443,6 +447,74 @@ function keyOf(c) { return normKey(c.front); }
 function topicId() { return curDeck.id; }
 function picFor(c) { return c.pic || PICS[normKey(c.front)] || '✨'; }
 function isNumber(p) { return /^\d+$/.test(p); }
+
+// ===== Картинка-ассоциация =====
+// Если у карточки есть ассоциация, область картинки закрыта (эмодзи + подсказка).
+// Нажатие открывает картинку, нарисованную по ассоциации (Workers AI), повторное — закрывает.
+// Картинка хранится в базе Worker'а; новая ассоциация — новая картинка.
+const PIC_API = ADD_API.replace(/\/add$/, '/pic');
+const picCache = new Map();   // k|h -> src
+const picBusy = new Map();    // k|h -> текст статуса
+let picOpenCard = null;       // карточка, на которой картинка открыта
+function hashOf(s) {
+  let h = 0x811c9dc5;
+  for (const ch of String(s)) { h ^= ch.codePointAt(0); h = Math.imul(h, 0x01000193) >>> 0; }
+  return h.toString(16);
+}
+function shrinkPic(src, size = 384) {
+  return new Promise((res, rej) => {
+    const i = new Image();
+    i.onload = () => {
+      const cv = document.createElement('canvas'); cv.width = cv.height = size;
+      cv.getContext('2d').drawImage(i, 0, 0, size, size);
+      res(cv.toDataURL('image/jpeg', 0.8));
+    };
+    i.onerror = rej; i.src = src;
+  });
+}
+function renderPic(c, emoji, assoc) {
+  const el = $('pic');
+  const open = assoc && picOpenCard === c;
+  el.className = 'pic' + (isNumber(emoji) ? ' num' : '') + (assoc ? ' ai' : '') + (open ? ' open' : '');
+  if (!assoc) { el.textContent = emoji; return; }
+  const k = keyOf(c).slice(0, 120), h = hashOf(assoc), id = k + '|' + h;
+  const cover = hint => `<span>${esc(emoji)}</span><span class="pic-hint">${esc(hint)}</span>`;
+  if (!open) { el.innerHTML = cover('🖼 нажми, чтобы открыть картинку'); return; }
+  if (picCache.has(id)) { el.innerHTML = `<img alt="" src="${picCache.get(id)}">`; return; }
+  el.innerHTML = cover(picBusy.get(id) || 'Загружаю…');
+  if (!picBusy.has(id)) loadPic(c, k, h, id, assoc);
+}
+function setPicStatus(id, text) { picBusy.set(id, text); render(); }
+async function loadPic(c, k, h, id, assoc) {
+  picBusy.set(id, 'Загружаю…');
+  const url = `${PIC_API}?k=${encodeURIComponent(k)}&h=${h}`;
+  const ok = await new Promise(res => { const i = new Image(); i.onload = () => res(true); i.onerror = () => res(false); i.src = url; });
+  if (ok) { picCache.set(id, url); picBusy.delete(id); return render(); }
+  const pin = store.get('pt-add-pin', '');
+  if (!pin) { picFailed.add(id); return setPicStatus(id, 'Нужен PIN: введи его один раз в разделе «Добавить»'); }
+  setPicStatus(id, 'Рисую… (10–20 секунд)');
+  try {
+    const r = await fetch(PIC_API, { method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ pin, word: c.front, assoc }) });
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(d.error === 'limit' ? 'На сегодня лимит картинок исчерпан' : d.error === 'bad_pin' ? 'Неверный PIN' : 'Не получилось нарисовать');
+    const small = await shrinkPic('data:image/jpeg;base64,' + d.image);
+    picCache.set(id, small); picBusy.delete(id); render();
+    fetch(PIC_API + '/save', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ pin, k, h, img: small.split(',')[1] }) }).catch(() => {});
+  } catch (e) {
+    picFailed.add(id);
+    setPicStatus(id, e.message + ' — закрой и открой, чтобы попробовать снова');
+  }
+}
+const picFailed = new Set();  // после ошибки следующее открытие пробует заново
+function togglePic() {
+  const c = queue[pos];
+  if (!c) return;
+  picOpenCard = picOpenCard === c ? null : c;
+  if (picOpenCard) for (const id of picFailed) { picBusy.delete(id); picFailed.delete(id); }
+  render();
+}
 function translitOf(c) { return c.tl || TRANS[keyOf(c)] || ''; }
 function conjOf(c) { return CONJ[keyOf(c)] || null; }
 // В тесте карточки из разных тем: ассоциации берутся из темы самой карточки (c._t)
@@ -812,7 +884,9 @@ function conjHtml(c) {
 // После нажатия видна ассоциация с маленькой кнопкой ✏️; в режиме правки — поле ввода.
 // При каждом перевороте и переходе на другую карточку ассоциация снова скрывается.
 function assocBlock(c) {
-  if (!getAssoc(c) && !editing && c.clip) return '';
+  if (!getAssoc(c) && !editing) {
+    return `<button class="mini show-assoc" data-act="edit">✏️ Написать ассоциацию</button>`;
+  }
   if (!assocShown && !editing) {
     return `<button class="mini show-assoc" data-act="showAssoc">Показать ассоциацию</button>`;
   }
@@ -844,8 +918,7 @@ function render() {
   if (c !== shownCard) { shownCard = c; shownAt = performance.now(); }
   const p = picFor(c);
   const num = isNumber(p);
-  $('pic').textContent = p;
-  $('pic').className = 'pic' + (num ? ' num' : '');
+  renderPic(c, p, num || editing ? '' : String(getAssoc(c) || '').trim());
   const translit = num ? '' : esc(translitOf(c));
   const conj = num ? '' : conjHtml(c);
   const ex = num ? '' : exampleHtml(c, true);
@@ -973,7 +1046,7 @@ const card = $('card');
 let drag = null;
 card.addEventListener('pointerdown', e => {
   if (editing || e.target.closest('button, textarea, .spk')) return;
-  drag = { x: e.clientX, y: e.clientY, id: e.pointerId };
+  drag = { x: e.clientX, y: e.clientY, id: e.pointerId, pic: !!e.target.closest('.pic.ai') };
   try { card.setPointerCapture(e.pointerId); } catch (err) {}
 });
 card.addEventListener('pointermove', e => {
@@ -985,8 +1058,9 @@ function resetCard() { card.style.transition = ''; card.style.transform = ''; }
 card.addEventListener('pointerup', e => {
   if (!drag) return;
   const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
+  const onPic = drag.pic;
   drag = null;
-  if (Math.abs(dx) < 10 && Math.abs(dy) < 10) { resetCard(); flip(); return; }
+  if (Math.abs(dx) < 10 && Math.abs(dy) < 10) { resetCard(); if (onPic) togglePic(); else flip(); return; }
   if (Math.abs(dx) > Math.abs(dy)) {
     if (Math.abs(dx) > 60) leaveAt = performance.now();
     if (dx < -60) return swipeOut(-window.innerWidth, 0, next);
