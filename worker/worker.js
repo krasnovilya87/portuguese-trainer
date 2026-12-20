@@ -22,13 +22,17 @@ export default {
     const cors = corsHeaders(req, env);
     if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: cors });
     const url = new URL(req.url);
-    if (req.method !== 'POST' || url.pathname !== '/add') {
+    if (req.method !== 'POST' || (url.pathname !== '/add' && url.pathname !== '/state')) {
       return json({ error: 'not_found' }, 404, cors);
     }
     let body;
     try { body = await req.json(); } catch (e) { return json({ error: 'bad_json' }, 400, cors); }
     if (!env.APP_PIN || String(body.pin || '') !== String(env.APP_PIN)) {
       return json({ error: 'bad_pin' }, 401, cors);
+    }
+    if (url.pathname === '/state') {
+      try { return json(await syncState(env.DB, body.items), 200, cors); }
+      catch (e) { return json({ error: 'failed', detail: String(e && e.message || e) }, 500, cors); }
     }
     const text = String(body.text || '').trim().slice(0, 500);
     if (!text) return json({ error: 'empty' }, 400, cors);
@@ -47,6 +51,25 @@ export default {
     }
   },
 };
+
+// ===== Синхронизация состояния сайта (D1) =====
+// Каждая запись — ключ localStorage сайта, его значение (JSON-строка) и время правки (мс).
+// Принимаем правки устройства (новее побеждает) и возвращаем всё состояние.
+export async function syncState(db, items) {
+  if (!db) throw new Error('no D1 binding');
+  await db.exec('CREATE TABLE IF NOT EXISTS state (k TEXT PRIMARY KEY, v TEXT NOT NULL, t INTEGER NOT NULL)');
+  const list = (Array.isArray(items) ? items : [])
+    .filter(it => it && typeof it.k === 'string' && it.k.startsWith('pt-') && it.k.length <= 200
+      && typeof it.v === 'string' && it.v.length <= 200000 && Number.isFinite(it.t))
+    .slice(0, 500);
+  if (list.length) {
+    const up = db.prepare('INSERT INTO state (k, v, t) VALUES (?1, ?2, ?3) ' +
+      'ON CONFLICT(k) DO UPDATE SET v = excluded.v, t = excluded.t WHERE excluded.t > state.t');
+    await db.batch(list.map(it => up.bind(it.k, it.v, Math.floor(it.t))));
+  }
+  const { results } = await db.prepare('SELECT k, v, t FROM state').all();
+  return { items: results };
+}
 
 function corsHeaders(req, env) {
   const origin = req.headers.get('Origin') || '';

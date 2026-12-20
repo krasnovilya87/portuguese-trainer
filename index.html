@@ -206,6 +206,7 @@
     <button class="menu-btn" id="goTopics" data-ico="🃏">Слова</button>
     <button class="menu-btn" id="goPhrases" data-ico="💬">Фразы по темам</button>
     <button class="menu-btn" id="goAdd" data-ico="➕">Добавить</button>
+    <button class="menu-btn hidden" id="goSync" data-ico="☁️">Включить синхронизацию</button>
   </div>
 
   <!-- Добавить: ИИ делает карточку и/или фразу из любого текста -->
@@ -299,8 +300,117 @@ const normKey = s => s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '');
 const pad2 = n => String(n).padStart(2, '0');
 const store = {
   get(k, d) { try { const v = localStorage.getItem(k); return v === null ? d : JSON.parse(v); } catch (e) { return d; } },
-  set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} },
+  set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} Sync.touch(k); },
 };
+
+// ===== Синхронизация между устройствами (Cloudflare Worker + D1) =====
+// Всё, что сайт хранит через store (ассоциации, «выучено», выбор слов, настройки), уходит в базу
+// через 1,5 с после правки и подтягивается при открытии сайта. Для каждого ключа побеждает
+// самая свежая правка. Без интернета всё работает как раньше и отправится позже.
+const Sync = (() => {
+  const API = ADD_API.replace(/\/add$/, '/state');
+  const LOCAL_ONLY = new Set(['pt-add-pin', 'pt-sync-meta']);
+  const syncable = k => k.startsWith('pt-') && !LOCAL_ONLY.has(k);
+  let meta = {};            // ключ -> [время правки, 1 если ещё не отправлено]
+  let timer = null, busy = false, again = false;
+  try { meta = JSON.parse(localStorage.getItem('pt-sync-meta') || '{}') || {}; } catch (e) {}
+  const saveMeta = () => { try { localStorage.setItem('pt-sync-meta', JSON.stringify(meta)); } catch (e) {} };
+
+  // Первый запуск: всё, что уже есть на устройстве, отправим с самым старым временем,
+  // чтобы при встрече с базой объединить, а не затереть
+  for (let i = 0; i < localStorage.length; i++) {
+    const k = localStorage.key(i);
+    if (k && syncable(k) && !meta[k]) meta[k] = [1, 1];
+  }
+  saveMeta();
+
+  function touch(k) {
+    if (!syncable(k)) return;
+    meta[k] = [Date.now(), 1];
+    saveMeta();
+    clearTimeout(timer);
+    timer = setTimeout(run, 1500);
+  }
+
+  // Объединение при первой встрече: списки — вместе, объекты — поверх друг друга
+  function merge(localRaw, serverRaw) {
+    try {
+      const a = JSON.parse(localRaw), b = JSON.parse(serverRaw);
+      if (Array.isArray(a) && Array.isArray(b)) return JSON.stringify([...new Set([...b, ...a])]);
+      if (a && b && typeof a === 'object' && typeof b === 'object') return JSON.stringify({ ...a, ...b });
+    } catch (e) {}
+    return serverRaw;
+  }
+
+  async function run(keepalive) {
+    const pin = store.get('pt-add-pin', '');
+    if (!pin || !ADD_API) return { ok: false, reason: 'no_pin' };
+    if (busy) { again = true; return { ok: false, reason: 'busy' }; }
+    busy = true;
+    try {
+      const items = Object.keys(meta).filter(k => meta[k][1] && meta[k][0] > 1)
+        .map(k => ({ k, v: localStorage.getItem(k) ?? 'null', t: meta[k][0] }));
+      const sent = Object.fromEntries(items.map(it => [it.k, it.t]));
+      const r = await fetch(API, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, keepalive: !!keepalive,
+        body: JSON.stringify({ pin, items }),
+      });
+      if (r.status === 401) return { ok: false, reason: 'bad_pin' };
+      if (!r.ok) return { ok: false, reason: 'http_' + r.status };
+      const data = await r.json();
+      let changed = false;
+      const onServer = new Set();
+      for (const row of data.items || []) {
+        onServer.add(row.k);
+        const m = meta[row.k];
+        if (m && m[0] === 1) {
+          // первая встреча с тем, что было на устройстве до синхронизации
+          localStorage.setItem(row.k, merge(localStorage.getItem(row.k), row.v));
+          meta[row.k] = [Date.now(), 1];
+          changed = again = true;
+        } else if (!m || (row.t > m[0])) {
+          if (localStorage.getItem(row.k) !== row.v) { localStorage.setItem(row.k, row.v); changed = true; }
+          meta[row.k] = [row.t, 0];
+        } else if (sent[row.k] === m[0]) {
+          meta[row.k][1] = 0;
+        }
+      }
+      // ключи, которых в базе нет: отправим со свежим временем
+      for (const k of Object.keys(meta)) {
+        if (meta[k][0] === 1 && !onServer.has(k)) { meta[k] = [Date.now(), 1]; again = true; }
+      }
+      saveMeta();
+      if (changed) onRemoteChange();
+      return { ok: true };
+    } catch (e) {
+      return { ok: false, reason: 'offline' };
+    } finally {
+      busy = false;
+      if (again) { again = false; clearTimeout(timer); timer = setTimeout(run, 300); }
+    }
+  }
+
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'hidden') run(true); else run();
+  });
+  return { touch, run };
+})();
+
+// Пришли правки с другого устройства: обновить то, что видно сейчас
+function onRemoteChange() {
+  if (!TOPICS.length) return; // сайт ещё загружается: init прочитает свежие значения сам
+  side = store.get('pt-side', side);
+  buildSides();
+  const view = stack[stack.length - 1];
+  if (view === 'cards' || view === 'phraseTopic') {
+    const p = pos;
+    switchStage();
+    pos = Math.min(p, Math.max(queue.length - 1, 0));
+    render();
+    renderList();
+    buildModeSeg();
+  }
+}
 
 function keyOf(c) { return normKey(c.front); }
 function topicId() { return curDeck.id; }
@@ -921,6 +1031,8 @@ async function submitAdd() {
     if (!r.ok) throw new Error(data.detail || data.error || r.status);
     store.set('pt-add-pin', pin);
     showAddPin();
+    showSyncBtn();
+    Sync.run();
     mergeAdded(data);
     out.innerHTML = addResultHtml(data);
     if (data.card || data.phrase) $('addText').value = '';
@@ -949,7 +1061,22 @@ document.addEventListener('keydown', e => {
   if (e.key === 'ArrowUp') markLearned();
 });
 
+// Синхронизация работает с тем же PIN, что и «Добавить»; на новом устройстве его надо ввести один раз
+function showSyncBtn() { $('goSync').classList.toggle('hidden', !!store.get('pt-add-pin', '')); }
+$('goSync').onclick = async () => {
+  const pin = (prompt('PIN для синхронизации') || '').trim();
+  if (!pin) return;
+  store.set('pt-add-pin', pin);
+  const r = await Sync.run();
+  if (r.reason === 'bad_pin') { store.set('pt-add-pin', ''); alert('Неверный PIN'); }
+  else if (!r.ok) alert('Нет связи с сервером, попробую позже');
+  else alert('Синхронизация включена');
+  showSyncBtn();
+};
+
 async function init() {
+  await Promise.race([Sync.run(), new Promise(r => setTimeout(r, 4000))]);
+  showSyncBtn();
   try {
     const rawPics = await (await fetch('pics.json', { cache: 'no-cache' })).json();
     PICS = {};

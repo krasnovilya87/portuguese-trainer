@@ -9,3 +9,9 @@ GITHUB_REPO = "krasnovilya87/portuguese-trainer"
 GITHUB_BRANCH = "main"
 GEMINI_MODEL = "gemini-3.5-flash-lite"
 ALLOWED_ORIGINS = "https://pt.nexorvip.trade,https://krasnovilya87.github.io"
+
+# Синхронизация прогресса между устройствами (ассоциации, «выучено», выбор слов, настройки)
+[[d1_databases]]
+binding = "DB"
+database_name = "pt-trainer-state"
+database_id = "651551aa-83ad-4957-8398-c175c8ad09b8"
