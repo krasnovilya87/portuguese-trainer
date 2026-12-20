@@ -219,7 +219,7 @@
     <button class="menu-btn" id="goTest" data-ico="🧠">Тест</button>
     <button class="menu-btn" id="goAdd" data-ico="➕">Добавить</button>
     <button class="menu-btn hidden" id="goSync" data-ico="☁️">Включить синхронизацию</button>
-    <div class="ver">версия 2026-12-20c</div>
+    <div class="ver">версия 2026-12-20d</div>
   </div>
 
   <!-- Добавить: ИИ делает карточку и/или фразу из любого текста -->
@@ -1067,7 +1067,6 @@ const TIERS = [
   { title: 'Долгосрочная память', short: 'долгосрочная', hint: 'выучено больше 2 недель назад · повтор раз в неделю', maxAge: Infinity, every: 7 * DAY },
 ];
 let testMode = false;
-let testRetry = new Set(); // карточки, которые в этом тесте уже вернули в конец очереди
 let testTotal = 0, testDone = 0;
 
 function memAll() { return store.get('pt-mem', {}); }
@@ -1124,7 +1123,7 @@ function startTest(all) {
   curDeck = { id: '', title: 'Тест', kind: 'test', cards: [] };
   cards = testCards(all);
   queue = cards.slice();
-  testTotal = queue.length; testDone = 0; testRetry = new Set();
+  testTotal = queue.length; testDone = 0;
   pos = 0; flipped = false; editing = false; assocShown = false; shownCard = null;
   render();
 }
@@ -1135,19 +1134,24 @@ function applyTestUi() {
   $('learned').textContent = testMode ? '↑ Помню' : '↑ Выучил';
 }
 
-// Ответ: быстро пролистнул (быстрее 1,25 с) или смахнул вверх — помню; медленно — не помню.
-// Не вспомненная карточка один раз возвращается в конец очереди этого теста.
+// Одна попытка: быстро пролистнул (быстрее 1,25 с) или смахнул вверх — помню;
+// медленно — не помню, и карточка снова уходит в список для изучения своей темы.
 function testAnswer(ok) {
   const c = queue[pos];
   if (!c) return;
   const now = Date.now(), mem = memAll(), id = memId(c);
-  const m = mem[id] || { f: now, r: 0 };
-  if (ok) { m.r += 1; m.d = now + intervalOf(m, now); } else { m.r = 0; m.d = now; }
-  m.l = now;
-  mem[id] = m;
-  store.set('pt-mem', mem);
+  if (ok) {
+    const m = mem[id] || { f: now, r: 0 };
+    m.r += 1; m.l = now; m.d = now + intervalOf(m, now);
+    mem[id] = m;
+    store.set('pt-mem', mem);
+  } else {
+    const k = 'pt-learned-' + c._t;
+    store.set(k, store.get(k, []).filter(x => x !== keyOf(c)));
+    memForget(c._t, [keyOf(c)]);
+  }
   queue.splice(pos, 1);
-  if (!ok && !testRetry.has(id)) { testRetry.add(id); queue.push(c); } else testDone++;
+  testDone++;
   if (pos >= queue.length) pos = 0;
   shownCard = null; flipped = false; editing = false; assocShown = false;
   render();
