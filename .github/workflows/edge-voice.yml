@@ -1,11 +1,12 @@
 # New clips from the "Добавить" button come voiced by Google Translate (the Worker has no edge-tts).
 # This re-voices every mp3 added by a push with edge-tts pt-BR-AntonioNeural, like the rest of the library.
+# It also voices clips that cards or phrases need but that do not exist yet (for example, cards added by hand).
 name: Edge voice for new audio
 
 on:
   push:
     branches: [main]
-    paths: ['audio/**']
+    paths: ['audio/**', 'decks.json', 'phrases.json', 'conj.json']
   workflow_dispatch:
     inputs:
       paths:
@@ -40,18 +41,20 @@ jobs:
           echo "Added: $files"
 
       - uses: actions/setup-python@v5
-        if: steps.files.outputs.list != ''
         with:
           python-version: '3.12'
 
+      - name: Install edge-tts
+        run: pip install -q edge-tts
+
       - name: Re-voice with edge-tts
         if: steps.files.outputs.list != ''
-        run: |
-          pip install -q edge-tts
-          python make_edge_audio.py --paths ${{ steps.files.outputs.list }}
+        run: python make_edge_audio.py --paths ${{ steps.files.outputs.list }}
+
+      - name: Voice missing clips
+        run: python make_edge_audio.py --missing
 
       - name: Commit
-        if: steps.files.outputs.list != ''
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
