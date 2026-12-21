@@ -1,0 +1,11 @@
+// Сайт на Cloudflare (статические файлы Workers). Загрузка: npx wrangler deploy -c site.wrangler.jsonc
+// Что не попадает на сайт — в .assetsignore. Worker кнопки «Добавить» — отдельно, в папке worker/.
+{
+  "name": "portuguese-trainer",
+  "compatibility_date": "2026-12-17",
+  "assets": {
+    "directory": "."
+  },
+  "workers_dev": true,
+  "routes": [{ "pattern": "pt.nexorvip.trade", "custom_domain": true }]
+}

@@ -1,0 +1,11 @@
+.git
+.github
+.wrangler
+.assetsignore
+worker
+node_modules
+site.wrangler.jsonc
+CLAUDE.md
+CNAME
+*.py
+*.mjs
