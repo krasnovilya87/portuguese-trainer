@@ -1,0 +1,38 @@
+# Uploads the site to Cloudflare (Workers static assets, pt.nexorvip.trade) after every change in main.
+# Also runs after "Edge voice for new audio": its commits are made with GITHUB_TOKEN and do not trigger push workflows.
+# Needs the repository secret CLOUDFLARE_API_TOKEN (Cloudflare token from the "Edit Cloudflare Workers" template).
+name: Deploy site to Cloudflare
+
+on:
+  push:
+    branches: [main]
+    paths-ignore: ['worker/**', '*.py', '*.mjs', 'CLAUDE.md', '.github/workflows/edge-voice.yml']
+  workflow_run:
+    workflows: ['Edge voice for new audio']
+    types: [completed]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-site
+  cancel-in-progress: true
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Deploy
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: e3f2776ce7fe3921e466df3bebff9ede
+        run: npx --yes wrangler@4 deploy -c site.wrangler.jsonc

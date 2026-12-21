@@ -15,6 +15,13 @@
 2. `git commit` с понятным описанием
 3. `git push`
 
+## Где работает сайт
+
+Сайт (pt.nexorvip.trade) отдаёт Cloudflare, а не GitHub Pages. После push в main его загружает
+GitHub Action `.github/workflows/deploy-site.yml` (секрет `CLOUDFLARE_API_TOKEN`).
+Вручную: `npx wrangler deploy -c site.wrangler.jsonc` в корне репозитория.
+Worker кнопки «Добавить», картинок и синхронизации загружается отдельно: `npx wrangler deploy` в папке `worker`.
+
 ## Если push отклонён
 
 Это значит, что в GitHub появились изменения, которых у тебя ещё нет. Ничего не теряется:
