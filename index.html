@@ -185,6 +185,19 @@
     padding: 12px 14px; margin-top: 10px; box-shadow: var(--shadow-sm);
   }
   .add-out .res b { color: var(--accent); }
+  .add-out .res.go { cursor: pointer; display: flex; align-items: center; gap: 10px; }
+  .add-out .res.go > span { flex: 1; }
+  .add-out .res.go::after { content: '→'; color: var(--accent); font-weight: 700; }
+  .card { position: relative; }
+  .fav-btn {
+    position: absolute; left: 8px; top: 8px; z-index: 2; width: 36px; height: 36px; padding: 0; font-size: 19px; line-height: 1;
+    background: rgba(255,255,255,.9); border: 1px solid var(--line); border-radius: 10px; box-shadow: none; color: var(--muted);
+  }
+  .fav-btn.on, .fav-star.on { color: #e0a100; }
+  .ph-item .fav-star {
+    flex: 0 0 auto; padding: 4px; margin: 0; font-size: 21px; line-height: 1;
+    background: transparent; border: none; box-shadow: none; color: #c9c2b2;
+  }
   .add-out .muted { color: var(--muted); font-size: 14px; }
   .add-out .err { color: #b3261e; }
 
@@ -248,10 +261,11 @@
     <button class="menu-btn primary hidden" id="goResume" data-ico="▶️">Вернуться к изучению</button>
     <button class="menu-btn" id="goTopics" data-ico="🃏">Слова</button>
     <button class="menu-btn" id="goPhrases" data-ico="💬">Фразы по темам</button>
+    <button class="menu-btn" id="goFav" data-ico="⭐">Избранное</button>
     <button class="menu-btn" id="goTest" data-ico="🧠">Тест</button>
     <button class="menu-btn" id="goAdd" data-ico="➕">Добавить</button>
     <button class="menu-btn hidden" id="goSync" data-ico="☁️">Включить синхронизацию</button>
-    <div class="ver">версия 2026-12-20d</div>
+    <div class="ver">версия 2026-12-21a</div>
   </div>
 
   <!-- Добавить: ИИ делает карточку и/или фразу из любого текста -->
@@ -277,6 +291,7 @@
     </div>
     <div class="bar"><div id="fill"></div></div>
     <div class="card" id="card">
+      <button id="favBtn" class="fav-btn hidden" data-act="fav" aria-label="В избранное">☆</button>
       <div class="pic" id="pic"></div>
       <div class="txt">
         <div class="word"><span id="word"></span><button id="wspk" class="spk spk-abs hidden" data-k="f">🔊</button></div>
@@ -700,6 +715,7 @@ function titleOf(name) {
   if (name === 'phrases') return 'Фразы по темам';
   if (name === 'add') return 'Добавить';
   if (name === 'rating') return 'Рейтинг';
+  if (name === 'fav') return 'Избранное';
   return '';
 }
 
@@ -744,9 +760,9 @@ function plural(n, one, few, many) {
 function modeOf(kind) { return store.get('pt-mode-' + kind, kind === 'phrases' ? 'list' : 'cards'); }
 function screenFor(kind) { return modeOf(kind) === 'list' ? 'phraseTopic' : 'cards'; }
 
-function openWords(i) {
+function openWords(i, screen) {
   const t = TOPICS[i];
-  openDeck({ id: t.id, title: t.title, kind: 'words', cards: t.cards });
+  openDeck({ id: t.id, title: t.title, kind: 'words', cards: t.cards }, screen);
 }
 
 // Фраза в виде карточки: та же раскладка, что у слова
@@ -759,21 +775,65 @@ function phraseCards(ti) {
   }));
 }
 
-function openDeck(deck) {
+function openDeck(deck, screen) {
   testMode = false;
   curDeck = deck;
   switchStage();
   renderList();
-  go(screenFor(deck.kind));
+  go(screen || screenFor(deck.kind));
+}
+
+// ===== Избранное =====
+// pt-fav: список "тема|ключ" в порядке добавления. Набор «Избранное» собирается из всех тем слов и фраз.
+function favId(c) { return (c._t !== undefined ? c._t : curDeck.id) + '|' + keyOf(c); }
+function favList() { return store.get('pt-fav', []); }
+function isFav(c) { return favList().includes(favId(c)); }
+function toggleFav(id) {
+  const l = favList();
+  store.set('pt-fav', l.includes(id) ? l.filter(x => x !== id) : [...l, id]);
+}
+function favCards() {
+  const all = {};
+  TOPICS.forEach(t => t.cards.forEach(c => { all[t.id + '|' + keyOf(c)] = { ...c, _t: t.id }; }));
+  PHRASES.forEach((t, ti) => phraseCards(ti).forEach(c => { all['ph_' + ti + '|' + keyOf(c)] = { ...c, _t: 'ph_' + ti }; }));
+  return favList().map(id => all[id]).filter(Boolean);
+}
+function openFav(screen) { openDeck({ id: 'fav', title: 'Избранное', kind: 'fav', cards: favCards() }, screen); }
+
+// Открыть набор на нужной карточке (screen 'cards' — сразу карточкой)
+function openAt(deckId, key, screen) {
+  if (deckId === 'fav') openFav(screen);
+  else if (deckId.startsWith('ph_')) {
+    const ti = +deckId.slice(3);
+    if (!PHRASES[ti]) return false;
+    openPhraseTopic(ti, screen);
+  } else {
+    const i = TOPICS.findIndex(t => t.id === deckId);
+    if (i < 0) return false;
+    openWords(i, screen);
+  }
+  let idx = queue.findIndex(c => keyOf(c) === key);
+  if (idx < 0 && screen === 'cards') {
+    // карточка выучена или не входит в выбор: всё равно покажем её первой
+    const c = curDeck.cards.find(x => keyOf(x) === key);
+    if (c) { queue.unshift(c); idx = 0; }
+  }
+  if (idx >= 0) { pos = idx; render(); }
+  if (stack[stack.length - 1] === 'cards') playCurrent();
+  else {
+    const row = $('topicDetail').querySelector(`.ph-item[data-key="${CSS.escape(key)}"]`);
+    if (row) row.scrollIntoView({ block: 'center' });
+  }
+  return true;
 }
 
 function buildModeSeg() {
-  const m = modeOf(curDeck.kind);
+  const m = stack[stack.length - 1] === 'phraseTopic' ? 'list' : 'cards';
   document.querySelectorAll('.mode-seg button').forEach(b => b.classList.toggle('active', b.dataset.mode === m));
 }
 
 document.querySelectorAll('.mode-seg button').forEach(b => b.onclick = () => {
-  if (modeOf(curDeck.kind) === b.dataset.mode) return;
+  if ((stack[stack.length - 1] === 'phraseTopic' ? 'list' : 'cards') === b.dataset.mode) return;
   store.set('pt-mode-' + curDeck.kind, b.dataset.mode);
   stopClip();
   const name = screenFor(curDeck.kind);
@@ -813,7 +873,7 @@ function renderList() {
     const isSel = !selDraft && selected.size > 0 && selected.has(k);
     row.className = 'ph-item' + (!selDraft && learned.has(k) ? ' done' : '') + (selDraft && selDraft.has(k) ? ' pick' : '') + (isSel ? ' sel' : '');
     row.dataset.key = k;
-    row.innerHTML = (selDraft ? '<span class="chk">✓</span>' : '') + `<div class="ph-text"><div class="ph-pt">${esc(c.front)}${isSel ? '<span class="sel-tag">учу</span>' : ''}</div><div class="ph-tl">${esc(translitOf(c))}</div><div class="ph-tr">${esc(c.tr)}</div></div><button class="spk" data-src="${esc(clipFor(c, 'f') || '')}">🔊</button>`;
+    row.innerHTML = (selDraft ? '<span class="chk">✓</span>' : '') + `<div class="ph-text"><div class="ph-pt">${esc(c.front)}${isSel ? '<span class="sel-tag">учу</span>' : ''}</div><div class="ph-tl">${esc(translitOf(c))}</div><div class="ph-tr">${esc(c.tr)}</div></div>${selDraft ? '' : `<button class="fav-star${isFav(c) ? ' on' : ''}" data-act="favRow" data-id="${esc(favId(c))}" aria-label="Избранное">${isFav(c) ? '★' : '☆'}</button>`}<button class="spk" data-src="${esc(clipFor(c, 'f') || '')}">🔊</button>`;
     d.appendChild(row);
   });
   d.scrollTop = top;
@@ -835,22 +895,7 @@ function showResume() {
 function resume() {
   const last = store.get('pt-last', null);
   if (!last) return;
-  if (last.id.startsWith('ph_')) {
-    const ti = +last.id.slice(3);
-    if (!PHRASES[ti]) return;
-    openPhraseTopic(ti);
-  } else {
-    const i = TOPICS.findIndex(t => t.id === last.id);
-    if (i < 0) return;
-    openWords(i);
-  }
-  const idx = queue.findIndex(c => keyOf(c) === last.key);
-  if (idx >= 0) { pos = idx; render(); }
-  if (stack[stack.length - 1] === 'cards') playCurrent();
-  else {
-    const row = $('topicDetail').querySelector(`.ph-item[data-key="${CSS.escape(last.key)}"]`);
-    if (row) row.scrollIntoView({ block: 'center' });
-  }
+  openAt(last.id, last.key);
 }
 
 function setLearned(key, on) {
@@ -1006,10 +1051,16 @@ function render() {
   const stat = testMode ? testStats() : updateStats();
   const c = queue[pos];
   if (!c && testMode) return renderTestEnd(stat);
+  $('favBtn').classList.toggle('hidden', !c);
+  if (c) {
+    const f = isFav(c);
+    $('favBtn').classList.toggle('on', f);
+    $('favBtn').textContent = f ? '★' : '☆';
+  }
   if (!c) {
-    $('pic').textContent = '🎉';
+    $('pic').textContent = cards.length || curDeck.kind !== 'fav' ? '🎉' : '⭐';
     $('pic').className = 'pic';
-    setWord(cards.length ? 'Всё выучено в этом наборе' : 'Загрузка…', false);
+    setWord(cards.length ? 'Всё выучено в этом наборе' : curDeck.kind === 'fav' ? 'В избранном пока пусто: нажми ☆ на карточке' : 'Загрузка…', false);
     $('sub').innerHTML = '';
     $('details').innerHTML = '';
     $('counter').textContent = stat;
@@ -1104,9 +1155,11 @@ function markLearned() {
 }
 
 // Действия кнопок ✏️ / Сохранить / Исходная / Отмена
-function handleAct(act) {
+function handleAct(act, el) {
   const c = queue[pos];
   if (act === 'picDesc') return openPicDesc();
+  if (act === 'fav') { if (c) { toggleFav(favId(c)); render(); } return; }
+  if (act === 'favRow') { toggleFav(el.dataset.id); renderList(); return; }
   if (act === 'showAssoc') {
     assocShown = true;
     render();
@@ -1132,7 +1185,7 @@ function handleAct(act) {
 // Кнопки 🔊 и действия — отдельно от жестов карточки
 document.addEventListener('click', e => {
   const a = e.target.closest('[data-act]');
-  if (a) { e.stopPropagation(); return handleAct(a.dataset.act); }
+  if (a) { e.stopPropagation(); return handleAct(a.dataset.act, a); }
   const b = e.target.closest('.spk');
   if (!b) return;
   e.stopPropagation();
@@ -1253,6 +1306,7 @@ function intervalOf(m, now) { return tierOf(m, now).every * (1 + 0.25 * Math.min
 
 // Карточка выучена впервые: с этого момента считается её возраст в памяти
 function memLearned(topic, key) {
+  if (!topic || topic === 'fav') return;
   const mem = memAll(), id = topic + '|' + key;
   if (mem[id]) return;
   const now = Date.now();
@@ -1391,8 +1445,8 @@ function buildTopicMenu() {
   });
 }
 
-function openPhraseTopic(ti) {
-  openDeck({ id: 'ph_' + ti, title: PHRASES[ti].title, kind: 'phrases', cards: phraseCards(ti) });
+function openPhraseTopic(ti, screen) {
+  openDeck({ id: 'ph_' + ti, title: PHRASES[ti].title, kind: 'phrases', cards: phraseCards(ti) }, screen);
 }
 
 // ===== Добавить =====
@@ -1422,11 +1476,11 @@ function addResultHtml(r) {
   const parts = [];
   if (r.card) {
     const c = r.card.card;
-    parts.push(`<div class="res">🃏 Карточка в ${r.card.newDeck ? 'новый набор ' : ''}«${esc(r.card.deckTitle)}»: <b>${esc(c.front)}</b> — ${esc(c.tr)}</div>`);
+    parts.push(`<div class="res go" data-open="${esc(r.card.deck)}" data-key="${esc(keyOf(c))}"><span>🃏 Карточка в ${r.card.newDeck ? 'новый набор ' : ''}«${esc(r.card.deckTitle)}»: <b>${esc(c.front)}</b> — ${esc(c.tr)}</span></div>`);
   }
   if (r.phrase) {
     const it = r.phrase.item;
-    parts.push(`<div class="res">💬 Фраза в ${r.phrase.newTopic ? 'новую тему ' : ''}«${esc(r.phrase.topic)}»: <b>${esc(it.pt)}</b> — ${esc(it.tr)}</div>`);
+    parts.push(`<div class="res go" data-open="ph_${r.phrase.topicIndex}" data-key="${esc(normKey(it.pt))}"><span>💬 Фраза в ${r.phrase.newTopic ? 'новую тему ' : ''}«${esc(r.phrase.topic)}»: <b>${esc(it.pt)}</b> — ${esc(it.tr)}</span></div>`);
   }
   for (const s of r.skipped || []) {
     parts.push(`<div class="res muted">Уже есть: ${esc(s.front || s.pt)}</div>`);
@@ -1470,11 +1524,16 @@ async function submitAdd() {
   }
 }
 $('addGo').onclick = submitAdd;
+$('addOut').onclick = e => {
+  const r = e.target.closest('.res.go');
+  if (r) openAt(r.dataset.open, r.dataset.key, 'cards');
+};
 $('goAdd').onclick = () => { showAddPin(); $('addOut').innerHTML = ''; go('add'); };
 
 // ===== Главное меню =====
 $('goTopics').onclick = () => go('topics');
 $('goResume').onclick = resume;
+$('goFav').onclick = () => openFav();
 $('goTest').onclick = () => { startTest(false); go('cards'); playCurrent(); };
 $('goRating').onclick = () => { stopClip(); renderRating(); go('rating'); };
 $('goPhrases').onclick = () => {
