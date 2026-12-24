@@ -6,7 +6,7 @@ name: Edge voice for new audio
 on:
   push:
     branches: [main]
-    paths: ['audio/**', 'decks.json', 'phrases.json', 'conj.json']
+    paths: ['audio/**', 'decks.json', 'phrases.json', 'conj.json', 'dialogs.json']
   workflow_dispatch:
     inputs:
       paths:
