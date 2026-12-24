@@ -67,6 +67,7 @@ export default {
 
 // ===== Режим «Диалог» =====
 // POST /dialog {pin, q, target?, text? | audio? (base64), mode: 'write' | 'speak'}
+// mode 'write' (этап 1): ответ по-русски (text или audio с lang: 'ru'), natural — та же мысль естественно на pt-BR.
 // Голос (audio) сначала переводим в текст Whisper'ом (Workers AI), потом Gemini проверяет ответ
 // и предлагает, как сказать естественно. Ответ: {heard, ok, natural, note}.
 export async function checkDialog(body, env, deps = {}) {
@@ -79,13 +80,36 @@ export async function checkDialog(body, env, deps = {}) {
   if (spoken) {
     const audio = String(body.audio);
     if (audio.length > 6000000) return { error: 'audio_too_long' };
-    heard = await (deps.transcribe || transcribe)(audio, env);
+    heard = await (deps.transcribe || transcribe)(audio, env, body.lang === 'ru' ? 'ru' : 'pt');
     if (!heard) return { heard: '', ok: false, natural: '', note: 'Не удалось разобрать речь. Попробуй ещё раз, ближе к микрофону.' };
   }
   if (!heard) return { error: 'empty' };
-  const ai = await (deps.ask || (p => askGemini(p, env)))(dialogPrompt(q, heard, target, spoken));
+  const ask = deps.ask || (p => askGemini(p, env));
+  if (body.mode === 'write') {
+    // этап 1: ответ по-русски превращаем в естественную португальскую фразу
+    const ai = await ask(dialogWritePrompt(q, heard));
+    const natural = str(ai && ai.natural);
+    if (!natural) return { heard, ok: false, natural: '', note: 'ИИ не смог составить фразу. Попробуй написать по-другому.' };
+    return { heard, ok: true, natural, note: str(ai && ai.note) };
+  }
+  const ai = await ask(dialogPrompt(q, heard, target, spoken));
   const ok = !!(ai && ai.ok === true);
   return { heard, ok, natural: str(ai && ai.natural) || heard, note: str(ai && ai.note) };
+}
+
+// Этап 1: ученик отвечает по-русски, ИИ делает из его мысли естественную фразу на pt-BR
+export function dialogWritePrompt(q, answer) {
+  return `Ты помогаешь русскоговорящему ученику-мужчине учить бразильский португальский (pt-BR).
+Бразилец спросил ученика: "${q}"
+Ученик написал, что хочет ответить (обычно по-русски, иногда вперемешку с португальским):
+<<<${answer}>>>
+
+Скажи эту мысль так, как естественно ответил бы бразилец в живом разговоре: коротко, разговорно, без лишней вежливости и без слов, которых у ученика не было. Сохрани смысл ученика полностью. Если ученик уже написал по-португальски, исправь ошибки и сделай фразу естественной.
+Верни только JSON:
+{
+  "natural": "ответ на pt-BR",
+  "note": "одно-два коротких предложения по-русски: на что обратить внимание в этой фразе (устойчивое выражение, порядок слов, чем отличается от дословного перевода)"
+}`;
 }
 
 export function dialogPrompt(q, answer, target, spoken) {
@@ -108,9 +132,9 @@ ${learned}
 }`;
 }
 
-async function transcribe(b64, env) {
+async function transcribe(b64, env, language = 'pt') {
   const model = '@cf/openai/whisper-large-v3-turbo';
-  const opts = { task: 'transcribe', language: 'pt', vad_filter: true };
+  const opts = { task: 'transcribe', language, vad_filter: true };
   let r;
   try {
     r = await env.AI.run(model, { audio: b64, ...opts });

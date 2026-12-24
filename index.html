@@ -192,6 +192,7 @@
   .dlg-mic.rec { background: linear-gradient(180deg, #e0574f, #c0392b); }
   .dlg-note { color: var(--muted); font-size: 13.5px; text-align: center; padding: 0 8px; }
   .dlg-nav { margin-top: 4px; }
+  .dlg-btns button { padding-left: 8px; padding-right: 8px; }
   #dlgRes .res { margin-top: 0; }
   .add-hint { color: var(--muted); font-size: 15px; line-height: 1.45; margin: 0; }
   .add-pin { min-height: 0; }
@@ -442,7 +443,7 @@
     <button class="menu-btn" id="goTest" data-ico="🧠">Тест</button>
     <button class="menu-btn" id="goAdd" data-ico="➕">Добавить</button>
     <button class="menu-btn hidden" id="goSync" data-ico="☁️">Включить синхронизацию</button>
-    <div class="ver">версия 2026-12-24c</div>
+    <div class="ver">версия 2026-12-24d</div>
   </div>
 
   <!-- Добавить: ИИ делает карточку и/или фразу из любого текста -->
@@ -1854,7 +1855,8 @@ function openPhraseTopic(ti, screen) {
 
 // ===== Диалог =====
 // Вопросы по темам фраз лежат в dialogs.json (составлены один раз, озвучены Antonio).
-// Этап 1: пишешь ответ, ИИ поправляет, исправленный ответ сохраняется (store → D1, на всех устройствах).
+// Этап 1: пишешь ответ по-русски, ИИ говорит эту мысль естественно по-португальски; фраза сохраняется
+// как твой ответ (store → D1, на всех устройствах).
 // Этап 2: те же вопросы, отвечаешь голосом (Whisper → текст → проверка).
 // Этап 3: вопросы звучат подряд без текста на экране, отвечаешь голосом.
 const DLG_API = ADD_API.replace(/\/add$/, '/dialog');
@@ -1923,9 +1925,9 @@ function renderDialog(autoplay) {
 
   h += `<div class="dlg-card">${qBlock(dlgStage === 3)}`;
   if (dlgStage === 1) {
-    if (mine) h += `<div class="dlg-mine">Твой ответ: <b>${esc(mine.natural)}</b> <button class="spk" data-dlg="say" data-text="${esc(mine.natural)}">🔊</button></div>`;
-    h += `<textarea id="dlgText" class="ta" rows="2" placeholder="Напиши ответ по-португальски"></textarea>
-      <div class="row"><button class="primary" data-dlg="check">Проверить</button><button data-dlg="hint">Подсказка</button></div>
+    if (mine) h += `<div class="dlg-mine">Твой ответ: <b>${esc(mine.natural)}</b> <button class="spk" data-dlg="say" data-text="${esc(mine.natural)}">🔊</button><div class="dlg-ru">${esc(mine.mine)}</div></div>`;
+    h += `<textarea id="dlgText" class="ta" rows="2" placeholder="${mine ? 'Ответить иначе: напиши по-русски' : 'Напиши ответ по-русски, как сказал бы сам'}"></textarea>
+      <div class="row dlg-btns"><button class="primary" data-dlg="check">По-португальски</button><button data-dlg="mic">🎤 Сказать</button><button data-dlg="hint">Подсказка</button></div>
       <div id="dlgHint" class="dlg-hint hidden">Пример: <b>${esc(q.a)}</b><br><span class="dlg-ru">${esc(q.a_ru)}</span></div>`;
   } else {
     const target = dlgTarget(dlgTi, qi, s);
@@ -1951,8 +1953,9 @@ function showDlgResult(r) {
   if (!el) return;
   if (r.error) { el.innerHTML = `<div class="res err">${esc(r.error)}</div>`; return; }
   let h = '';
-  if (r.heard && dlgStage > 1) h += `<div class="dlg-heard">Ты сказал: «${esc(r.heard)}»</div>`;
-  if (r.ok) h += `<div class="res">✅ ${esc(r.note || 'Отлично!')}</div>`;
+  if (r.heard && (dlgStage > 1 || dlgLast && dlgLast.voice)) h += `<div class="dlg-heard">Ты сказал: «${esc(r.heard)}»</div>`;
+  if (dlgStage === 1 && r.natural) h += `<div class="res">По-португальски: <b>${esc(r.natural)}</b> <button class="spk" data-dlg="say" data-text="${esc(r.natural)}">🔊</button>${r.note ? `<div class="dlg-ru">${esc(r.note)}</div>` : ''}<div class="dlg-ru">Сохранено как твой ответ для этапов «Устно» и «Диалог».</div></div>`;
+  else if (r.ok) h += `<div class="res">✅ ${esc(r.note || 'Отлично!')}</div>`;
   else if (r.natural) h += `<div class="res">Как сказать естественно: <b>${esc(r.natural)}</b> <button class="spk" data-dlg="say" data-text="${esc(r.natural)}">🔊</button>${r.note ? `<div class="dlg-ru">${esc(r.note)}</div>` : ''}</div>`;
   else if (r.note) h += `<div class="res err">${esc(r.note)}</div>`;
   el.innerHTML = h;
@@ -1970,19 +1973,23 @@ async function dlgAsk(payload) {
   } catch (e) { return { error: 'Нет связи с сервером.' }; }
 }
 
+// Этап 1: сохраняем португальскую фразу как твой ответ
+function dlgSaveWrite(ti, qi, text, r) {
+  if (r.error || !r.natural) return;
+  const st = dlgState(ti);
+  st.ans[qi] = { mine: text, natural: r.natural, note: r.note || '', ok: true };
+  dlgSave(ti, st);
+}
+
 async function dlgCheckText() {
   const text = ($('dlgText') && $('dlgText').value.trim()) || '';
   if (!text || dlgBusy) return;
   const ti = dlgTi, s = dlgState(ti), qi = s.pos[1] || 0, q = DIALOGS[ti].questions[qi];
   dlgBusy = true;
-  $('dlgRes').innerHTML = '<div class="res muted">ИИ проверяет…</div>';
+  $('dlgRes').innerHTML = '<div class="res muted">ИИ составляет фразу…</div>';
   const r = await dlgAsk({ mode: 'write', q: q.q, text });
   dlgBusy = false;
-  if (!r.error) {
-    const st = dlgState(ti);
-    st.ans[qi] = { mine: text, natural: r.natural || text, note: r.note || '', ok: !!r.ok };
-    dlgSave(ti, st);
-  }
+  dlgSaveWrite(ti, qi, text, r);
   dlgLast = { qi, stage: 1, r };
   renderDialog(false);
 }
@@ -2001,7 +2008,7 @@ async function dlgMic() {
   const btn = document.querySelector('[data-dlg="mic"]');
   if (dlgRec) { dlgRec.mr.stop(); return; }           // второе нажатие — закончить ответ
   if (!navigator.mediaDevices || !window.MediaRecorder) {
-    $('dlgRes').innerHTML = '<div class="res err">Этот браузер не умеет записывать звук. Ответь на этапе «Письменно».</div>';
+    $('dlgRes').innerHTML = '<div class="res err">Этот браузер не умеет записывать звук. Напиши ответ на этапе «Письменно».</div>';
     return;
   }
   stopClip();
@@ -2019,25 +2026,28 @@ async function dlgMic() {
     if (dlgRec === rec) dlgRec = null;
     if (rec.cancel || !chunks.length) return;
     const b = document.querySelector('[data-dlg="mic"]');
-    if (b) { b.classList.remove('rec'); b.textContent = '🎤 Ответить голосом'; }
+    if (b) { b.classList.remove('rec'); b.textContent = rec.stage === 1 ? '🎤 Сказать' : '🎤 Ответить голосом'; }
     const blob = new Blob(chunks, { type: mr.mimeType || 'audio/webm' });
     const q = DIALOGS[rec.ti].questions[rec.qi];
     dlgBusy = true;
     if ($('dlgRes')) $('dlgRes').innerHTML = '<div class="res muted">Слушаю и проверяю…</div>';
     const audio = await blobToBase64(blob);
-    const r = await dlgAsk({ mode: 'speak', q: q.q, target: dlgTarget(rec.ti, rec.qi, dlgState(rec.ti)), audio });
+    const r = rec.stage === 1
+      ? await dlgAsk({ mode: 'write', lang: 'ru', q: q.q, audio })   // этап 1: говоришь по-русски
+      : await dlgAsk({ mode: 'speak', q: q.q, target: dlgTarget(rec.ti, rec.qi, dlgState(rec.ti)), audio });
     dlgBusy = false;
-    if (!r.error && r.heard) {
+    if (rec.stage === 1) dlgSaveWrite(rec.ti, rec.qi, r.heard || '', r);
+    else if (!r.error && r.heard) {
       const st = dlgState(rec.ti);
       (rec.stage === 2 ? st.ok2 : st.ok3)[rec.qi] = !!r.ok;
       dlgSave(rec.ti, st);
     }
-    dlgLast = { qi: rec.qi, stage: rec.stage, r };
+    dlgLast = { qi: rec.qi, stage: rec.stage, r, voice: true };
     if (stack[stack.length - 1] === 'dialog' && dlgTi === rec.ti && dlgStage === rec.stage) renderDialog(false);
   };
   mr.start();
   rec.timer = setTimeout(() => { try { mr.stop(); } catch (e) {} }, 30000); // не дольше 30 секунд
-  if (btn) { btn.classList.add('rec'); btn.textContent = '⏹ Закончить ответ'; }
+  if (btn) { btn.classList.add('rec'); btn.textContent = rec.stage === 1 ? '⏹ Готово' : '⏹ Закончить ответ'; }
 }
 
 function dlgMove(delta) {
