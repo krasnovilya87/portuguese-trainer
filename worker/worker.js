@@ -74,10 +74,19 @@ export async function checkDialog(body, env, deps = {}) {
   const str = v => (typeof v === 'string' ? v.trim() : '');
   const q = str(body.q).slice(0, 300);
   const target = str(body.target).slice(0, 300);
+  if (body.mode === 'transcribe') {
+    // только распознать речь: текст вернётся в поле, где его можно поправить до проверки
+    const audio = String(body.audio || '');
+    if (!audio) return { error: 'no_audio' };
+    if (audio.length > 6000000) return { error: 'audio_too_long' };
+    const heard = await (deps.transcribe || transcribe)(audio, env, body.lang === 'ru' ? 'ru' : 'pt');
+    return { heard: str(heard) };
+  }
   if (!q) return { error: 'no_question' };
   let heard = str(body.text).slice(0, 500);
-  const spoken = !!body.audio;
-  if (spoken) {
+  // spoken: текст пришёл из распознавания (возможно, поправлен руками), к пунктуации не придираемся
+  const spoken = !!body.audio || body.spoken === true;
+  if (body.audio) {
     const audio = String(body.audio);
     if (audio.length > 6000000) return { error: 'audio_too_long' };
     heard = await (deps.transcribe || transcribe)(audio, env, body.lang === 'ru' ? 'ru' : 'pt');
