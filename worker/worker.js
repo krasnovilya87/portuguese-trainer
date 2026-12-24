@@ -66,10 +66,12 @@ export default {
 };
 
 // ===== Режим «Диалог» =====
-// POST /dialog {pin, q, target?, text? | audio? (base64), mode: 'write' | 'speak'}
-// mode 'write' (этап 1): ответ по-русски (text или audio с lang: 'ru'), natural — та же мысль естественно на pt-BR.
-// Голос (audio) сначала переводим в текст Whisper'ом (Workers AI), потом Gemini проверяет ответ
-// и предлагает, как сказать естественно. Ответ: {heard, ok, natural, note}.
+// POST /dialog {pin, mode, ...}
+// mode 'scene' (этап 1): {scene:{title, role, goal}, history:[{who:'ai'|'me', pt}], answer?} —
+//   ИИ ведёт сценку: без answer начинает разговор, с answer (по-русски) говорит мысль ученика на pt-BR
+//   и отвечает следующей репликой. Ответ: {me:{pt, note}|null, ai:{pt, ru}, done}.
+// mode 'transcribe': {audio (base64), lang: 'ru'|'pt'} — только распознать речь Whisper'ом. Ответ: {heard}.
+// mode 'speak' (этапы 2 и 3): {q, target, text, spoken} — проверить устный ответ. Ответ: {heard, ok, natural, note}.
 export async function checkDialog(body, env, deps = {}) {
   const str = v => (typeof v === 'string' ? v.trim() : '');
   const q = str(body.q).slice(0, 300);
@@ -82,6 +84,7 @@ export async function checkDialog(body, env, deps = {}) {
     const heard = await (deps.transcribe || transcribe)(audio, env, body.lang === 'ru' ? 'ru' : 'pt');
     return { heard: str(heard) };
   }
+  if (body.mode === 'scene') return sceneTurn(body, env, deps);
   if (!q) return { error: 'no_question' };
   let heard = str(body.text).slice(0, 500);
   // spoken: текст пришёл из распознавания (возможно, поправлен руками), к пунктуации не придираемся
@@ -94,30 +97,53 @@ export async function checkDialog(body, env, deps = {}) {
   }
   if (!heard) return { error: 'empty' };
   const ask = deps.ask || (p => askGemini(p, env));
-  if (body.mode === 'write') {
-    // этап 1: ответ по-русски превращаем в естественную португальскую фразу
-    const ai = await ask(dialogWritePrompt(q, heard));
-    const natural = str(ai && ai.natural);
-    if (!natural) return { heard, ok: false, natural: '', note: 'ИИ не смог составить фразу. Попробуй написать по-другому.' };
-    return { heard, ok: true, natural, note: str(ai && ai.note) };
-  }
   const ai = await ask(dialogPrompt(q, heard, target, spoken));
   const ok = !!(ai && ai.ok === true);
   return { heard, ok, natural: str(ai && ai.natural) || heard, note: str(ai && ai.note) };
 }
 
-// Этап 1: ученик отвечает по-русски, ИИ делает из его мысли естественную фразу на pt-BR
-export function dialogWritePrompt(q, answer) {
-  return `Ты помогаешь русскоговорящему ученику-мужчине учить бразильский португальский (pt-BR).
-Бразилец спросил ученика: "${q}"
-Ученик написал, что хочет ответить (обычно по-русски, иногда вперемешку с португальским):
-<<<${answer}>>>
+// Этап 1: живая сцена. ИИ играет роль (продавец, официант…), ученик отвечает по-русски,
+// ИИ говорит его мысль естественно на pt-BR и отвечает следующей репликой по ситуации.
+export async function sceneTurn(body, env, deps = {}) {
+  const str = (v, n = 300) => (typeof v === 'string' ? v.trim().slice(0, n) : '');
+  const sc = body.scene || {};
+  const scene = { title: str(sc.title, 120), role: str(sc.role, 120), goal: str(sc.goal, 200) };
+  if (!scene.title) return { error: 'no_scene' };
+  const history = (Array.isArray(body.history) ? body.history : []).slice(-24)
+    .map(l => ({ who: l && l.who === 'me' ? 'me' : 'ai', pt: str(l && l.pt) }))
+    .filter(l => l.pt);
+  const answer = str(body.answer, 500);
+  if (history.length && !answer) return { error: 'empty' };
+  const ask = deps.ask || (p => askGemini(p, env));
+  const ai = await ask(scenePrompt(scene, history, answer));
+  const me = answer ? { pt: str(ai && ai.me && ai.me.pt), note: str(ai && ai.me && ai.me.note, 400) } : null;
+  const next = { pt: str(ai && ai.ai && ai.ai.pt), ru: str(ai && ai.ai && ai.ai.ru) };
+  if (answer && !me.pt) return { error: 'ИИ не смог составить фразу. Попробуй сказать по-другому.' };
+  if (!next.pt) return { error: 'ИИ не ответил. Попробуй ещё раз.' };
+  const mine = history.filter(l => l.who === 'me').length + (answer ? 1 : 0);
+  return { me, ai: next, done: !!(ai && ai.done === true) || mine >= 8 };
+}
 
-Скажи эту мысль так, как естественно ответил бы бразилец в живом разговоре: коротко, разговорно, без лишней вежливости и без слов, которых у ученика не было. Сохрани смысл ученика полностью. Если ученик уже написал по-португальски, исправь ошибки и сделай фразу естественной.
+export function scenePrompt(scene, history, answer) {
+  const role = scene.role || 'подходящий по ситуации бразилец (выбери сам)';
+  const log = history.map(l => `${l.who === 'me' ? 'Ученик' : 'Ты'}: ${l.pt}`).join('\n');
+  const mine = history.filter(l => l.who === 'me').length;
+  const task = answer
+    ? `Ученик сейчас хочет ответить так (обычно по-русски, иногда вперемешку с португальским):
+<<<${answer}>>>
+1) Скажи его мысль так, как естественно сказал бы бразилец: коротко, разговорно, без слов, которых у ученика не было. Если ученик уже написал по-португальски, исправь ошибки.
+2) Ответь на это как ${role}: следующая реплика по ситуации, которая реагирует именно на его ответ и ведёт сцену дальше.`
+    : `Сцена только начинается. Начни разговор первой репликой как ${role}.`;
+  return `Ты разыгрываешь сценку на бразильском португальском (pt-BR) с русскоговорящим учеником-мужчиной, который учит язык.
+Ситуация: ${scene.title}. Ты играешь: ${role}.${scene.goal ? ` Ученик хочет: ${scene.goal}.` : ''}
+Правила для твоих реплик: одно короткое предложение (до 12 слов), простая разговорная речь, как в жизни в Бразилии; задавай не больше одного вопроса за раз; веди сцену к естественному концу (оплата, прощание, договорились). Если ответ ученика непонятен или не по теме, переспроси по-доброму. Ученик ответил уже ${mine} раз; после 5–6 его ответов закругляй сцену.
+${log ? `Разговор до сих пор:\n${log}\n` : ''}
+${task}
 Верни только JSON:
 {
-  "natural": "ответ на pt-BR",
-  "note": "одно-два коротких предложения по-русски: на что обратить внимание в этой фразе (устойчивое выражение, порядок слов, чем отличается от дословного перевода)"
+  "me": ${answer ? '{ "pt": "мысль ученика на естественном pt-BR", "note": "одно-два коротких предложения по-русски: на что обратить внимание в этой фразе" }' : 'null'},
+  "ai": { "pt": "твоя следующая реплика на pt-BR", "ru": "её перевод на русский" },
+  "done": true, если твоя реплика закрывает сцену (прощание, всё решено) и ученику больше не нужно отвечать; иначе false
 }`;
 }
 
@@ -485,8 +511,27 @@ ${topicList}
 }`;
 }
 
-export async function askGemini(prompt, env) {
-  const model = env.GEMINI_MODEL || 'gemini-3.5-flash-lite';
+// Если Gemini перегружен (503, 429, 500), повторяем запрос с паузой, потом пробуем запасную модель
+const BUSY = new Set([429, 500, 503]);
+export async function askGemini(prompt, env, deps = {}) {
+  const main = env.GEMINI_MODEL || 'gemini-3.5-flash-lite';
+  const spare = env.GEMINI_FALLBACK_MODEL || 'gemini-3.1-flash-lite';
+  const wait = deps.wait || (ms => new Promise(r => setTimeout(r, ms)));
+  const plan = [[main, 0], [main, 800], [main, 2000]];
+  if (spare && spare !== main) plan.push([spare, 0], [spare, 1500]);
+  let last;
+  for (const [model, pause] of plan) {
+    if (pause) await wait(pause);
+    try { return await askGeminiOnce(prompt, env, model, deps.fetch || fetch); }
+    catch (e) {
+      last = e;
+      if (!(e && BUSY.has(e.status))) throw e;
+    }
+  }
+  throw last;
+}
+
+async function askGeminiOnce(prompt, env, model, fetch) {
   const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`;
   const call = async withJsonMode => {
     const body = { contents: [{ role: 'user', parts: [{ text: prompt }] }] };
@@ -500,7 +545,11 @@ export async function askGemini(prompt, env) {
   };
   let r = await call(true);
   if (r.status === 400) r = await call(false); // модель без JSON-режима
-  if (!r.ok) throw new Error(`gemini ${r.status}: ${(await r.text()).slice(0, 300)}`);
+  if (!r.ok) {
+    const e = new Error(`gemini ${r.status}: ${(await r.text()).slice(0, 300)}`);
+    e.status = r.status;
+    throw e;
+  }
   const data = await r.json();
   const parts = (((data.candidates || [])[0] || {}).content || {}).parts || [];
   return parseJsonLoose(parts.map(p => p.text || '').join(''));

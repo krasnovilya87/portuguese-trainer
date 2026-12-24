@@ -45,11 +45,6 @@ def jobs():
     for t, topic in enumerate(phrases, start=1):
         for i, it in enumerate(topic["items"], start=1):
             out.append((f"audio/ph_{t:02d}_{i:02d}.mp3", it["pt"]))
-    # вопросы режима «Диалог»
-    if os.path.exists(os.path.join(BASE, "dialogs.json")):
-        for t, dlg in enumerate(load("dialogs.json"), start=1):
-            for i, q in enumerate(dlg["questions"], start=1):
-                out.append((f"audio/dlg_{t:02d}_{i:02d}.mp3", q["q"]))
     return out
 
 
