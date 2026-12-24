@@ -295,6 +295,27 @@
     background: var(--accent); color: #fff; white-space: nowrap;
   }
 
+  /* Поиск */
+  .search-btn {
+    width: 100%; display: flex; align-items: center; gap: 10px; text-align: left;
+    padding: 14px 16px; border-radius: 18px; font-size: 16px; color: var(--muted);
+  }
+  .search-btn::before { content: '🔍'; font-size: 17px; }
+  .search-top { position: sticky; top: 0; z-index: 5; background: var(--bg); padding: 2px 0 10px; }
+  .search-in {
+    width: 100%; font: inherit; font-size: 17px; padding: 13px 16px 13px 44px; border-radius: 16px;
+    border: 1px solid var(--line); background: var(--surface) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='18' height='18' fill='none' stroke='%237d786c' stroke-width='2.2' stroke-linecap='round'%3E%3Ccircle cx='8' cy='8' r='6'/%3E%3Cpath d='m12.5 12.5 4 4'/%3E%3C/svg%3E") no-repeat 16px center;
+    color: var(--ink); box-shadow: var(--shadow-sm); outline: none;
+  }
+  .search-in:focus { border-color: #9fd3b6; box-shadow: 0 0 0 4px var(--accent-soft); }
+  #searchOut h2 { font-size: 15px; font-weight: 650; color: var(--muted); margin: 8px 4px 8px; }
+  #searchOut .ph-item { cursor: pointer; }
+  #searchOut .ph-item::after { content: '→'; color: var(--accent); font-weight: 700; flex: 0 0 auto; }
+  #searchOut .ph-tl { margin-top: 3px; }
+  #searchOut mark { background: #fbe7a6; color: inherit; border-radius: 3px; padding: 0 1px; }
+  .s-empty { text-align: center; color: var(--muted); font-size: 15px; line-height: 1.5; padding: 28px 12px; }
+  .s-empty button { margin-top: 14px; }
+
   /* Темы: сколько уже выучено */
   .topic-tile .ico { position: relative; }
   .topic-tile.full .ico::after {
@@ -388,6 +409,7 @@
   <!-- Главное меню -->
   <div id="vHome" class="view menu on">
     <div class="today" id="today"></div>
+    <button class="search-btn" id="goSearch">Найти слово или фразу</button>
     <button class="menu-btn primary hidden" id="goResume" data-ico="▶️">Вернуться к изучению</button>
     <button class="menu-btn" id="goTopics" data-ico="🃏">Слова</button>
     <button class="menu-btn" id="goPhrases" data-ico="💬">Фразы по темам</button>
@@ -395,7 +417,7 @@
     <button class="menu-btn" id="goTest" data-ico="🧠">Тест</button>
     <button class="menu-btn" id="goAdd" data-ico="➕">Добавить</button>
     <button class="menu-btn hidden" id="goSync" data-ico="☁️">Включить синхронизацию</button>
-    <div class="ver">версия 2026-12-23b</div>
+    <div class="ver">версия 2026-12-23c</div>
   </div>
 
   <!-- Добавить: ИИ делает карточку и/или фразу из любого текста -->
@@ -405,6 +427,15 @@
     <input id="addPin" class="ta add-pin hidden" type="password" inputmode="numeric" autocomplete="off" placeholder="PIN">
     <button id="addGo" class="primary">Создать</button>
     <div id="addOut" class="add-out"></div>
+  </div>
+
+  <!-- Поиск по словам и фразам -->
+  <div id="vSearch" class="view scroll">
+    <div class="search-top">
+      <input id="searchIn" class="search-in" type="search" autocomplete="off" autocapitalize="off" spellcheck="false"
+        placeholder="Слово по-португальски или по-русски" aria-label="Поиск">
+    </div>
+    <div id="searchOut"></div>
   </div>
 
   <!-- Выбор темы карточек -->
@@ -487,7 +518,7 @@
 <script>
 const TOPIC_ICONS = ['🛍️', '☕', '🏨', '🚌', '👋', '🗺️'];
 const DECK_ICONS = { numbers: '🔢', verbs: '🏃', nouns: '📦', adjs: '🎨', phrases: '💬' };
-const VIEWS = { home: 'vHome', topics: 'vTopics', cards: 'vCards', phrases: 'vPhrases', phraseTopic: 'vPhraseTopic', add: 'vAdd', rating: 'vRating' };
+const VIEWS = { home: 'vHome', search: 'vSearch',topics: 'vTopics', cards: 'vCards', phrases: 'vPhrases', phraseTopic: 'vPhraseTopic', add: 'vAdd', rating: 'vRating' };
 // Адрес Cloudflare Worker для кнопки «Добавить» (см. worker/README.md). Пока пусто, кнопка подскажет, что делать.
 const ADD_API = 'https://portuguese-trainer-add.krasnovilya87.workers.dev/add';
 
@@ -856,6 +887,7 @@ function titleOf(name) {
   if (name === 'phrases') return 'Фразы по темам';
   if (name === 'add') return 'Добавить';
   if (name === 'rating') return 'Рейтинг';
+  if (name === 'search') return 'Поиск';
   if (name === 'fav') return 'Избранное';
   return '';
 }
@@ -1857,7 +1889,63 @@ $('addOut').onclick = e => {
   const r = e.target.closest('.res.go');
   if (r) openAt(r.dataset.open, r.dataset.key, 'cards');
 };
-$('goAdd').onclick = () => { showAddPin(); $('addOut').innerHTML = ''; go('add'); };
+// ===== Поиск: слово по-португальски или по-русски → готовые карточки и фразы с ним =====
+// Регистр и диакритика не важны (cafe = café, еж = ёж). Сначала точные совпадения, потом начало слова, потом часть.
+const fold = s => String(s || '').normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
+function matchScore(fields, q) {
+  let best = Infinity;
+  fields.forEach(f => {
+    const s = fold(f);
+    if (!s.includes(q)) return;
+    const words = s.split(/[^\p{L}\p{N}]+/u);
+    best = Math.min(best, s === q ? 0 : words.includes(q) ? 1 : words.some(w => w.startsWith(q)) ? 2 : 3);
+  });
+  return best;
+}
+// Подсветка найденного куска в исходном тексте (с ударениями)
+function hl(text, q) {
+  const ch = [...String(text || '')], f = ch.map(fold);
+  const i = f.every(x => x.length === 1) ? f.join('').indexOf(q) : -1;
+  if (i < 0) return esc(ch.join(''));
+  return esc(ch.slice(0, i).join('')) + '<mark>' + esc(ch.slice(i, i + q.length).join('')) + '</mark>' + esc(ch.slice(i + q.length).join(''));
+}
+function runSearch() {
+  const raw = $('searchIn').value.trim(), q = fold(raw), out = $('searchOut');
+  if (!q) { out.innerHTML = '<div class="s-empty">Набери слово — покажу готовую карточку и фразы, где оно встречается.</div>'; return; }
+  const words = [], phrases = [];
+  TOPICS.forEach(t => t.cards.forEach(c => {
+    const s = matchScore([c.front, c.tr], q);
+    if (s < Infinity) words.push({ s, c, deck: t.id, topic: t.title });
+  }));
+  PHRASES.forEach((t, ti) => phraseCards(ti).forEach(c => {
+    const s = matchScore([c.front, c.tr], q);
+    if (s < Infinity) phrases.push({ s, c, deck: 'ph_' + ti, topic: t.title });
+  }));
+  const sort = a => a.sort((x, y) => x.s - y.s || x.c.front.length - y.c.front.length);
+  const row = r => `<div class="ph-item" data-deck="${esc(r.deck)}" data-key="${esc(keyOf(r.c))}">
+      <button class="spk" data-src="${esc(clipFor(r.c, 'f') || '')}" aria-label="Послушать">🔊</button>
+      <div class="ph-text"><div class="ph-pt">${hl(r.c.front, q)}</div><div class="ph-tr">${hl(r.c.tr, q)}</div><div class="ph-tl">${esc(r.topic)}</div></div>
+    </div>`;
+  const sec = (title, list, max) => list.length
+    ? `<h2>${title} · ${list.length}</h2>` + sort(list).slice(0, max).map(row).join('') : '';
+  out.innerHTML = words.length || phrases.length
+    ? sec('Слова', words, 30) + sec('Фразы с этим словом', phrases, 40)
+    : `<div class="s-empty">По «${esc(raw)}» ничего не нашлось.<br><button class="primary" id="sAdd">Создать карточку через ИИ</button></div>`;
+}
+$('searchIn').addEventListener('input', runSearch);
+$('searchOut').onclick = e => {
+  if (e.target.closest('.spk')) return;
+  if (e.target.id === 'sAdd') {
+    $('addText').value = $('searchIn').value.trim();
+    showAddPin(); $('addOut').innerHTML = ''; go('add');
+    return;
+  }
+  const r = e.target.closest('.ph-item');
+  if (r) { $('searchIn').blur(); openAt(r.dataset.deck, r.dataset.key, 'cards'); }
+};
+$('goSearch').onclick = () => { go('search'); runSearch(); $('searchIn').focus(); $('searchIn').select(); };
+
+$('goAdd').onclick =() => { showAddPin(); $('addOut').innerHTML = ''; go('add'); };
 
 // ===== Главное меню =====
 $('goTopics').onclick = () => go('topics');
