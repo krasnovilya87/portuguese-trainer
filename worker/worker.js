@@ -67,7 +67,7 @@ export default {
 
 // ===== Режим «Диалог» =====
 // POST /dialog {pin, q, target?, text? | audio? (base64), mode: 'write' | 'speak'}
-// mode 'write' (этап 1): text — ответ по-русски, natural — та же мысль естественно на pt-BR.
+// mode 'write' (этап 1): ответ по-русски (text или audio с lang: 'ru'), natural — та же мысль естественно на pt-BR.
 // Голос (audio) сначала переводим в текст Whisper'ом (Workers AI), потом Gemini проверяет ответ
 // и предлагает, как сказать естественно. Ответ: {heard, ok, natural, note}.
 export async function checkDialog(body, env, deps = {}) {
@@ -80,12 +80,12 @@ export async function checkDialog(body, env, deps = {}) {
   if (spoken) {
     const audio = String(body.audio);
     if (audio.length > 6000000) return { error: 'audio_too_long' };
-    heard = await (deps.transcribe || transcribe)(audio, env);
+    heard = await (deps.transcribe || transcribe)(audio, env, body.lang === 'ru' ? 'ru' : 'pt');
     if (!heard) return { heard: '', ok: false, natural: '', note: 'Не удалось разобрать речь. Попробуй ещё раз, ближе к микрофону.' };
   }
   if (!heard) return { error: 'empty' };
   const ask = deps.ask || (p => askGemini(p, env));
-  if (!spoken && body.mode === 'write') {
+  if (body.mode === 'write') {
     // этап 1: ответ по-русски превращаем в естественную португальскую фразу
     const ai = await ask(dialogWritePrompt(q, heard));
     const natural = str(ai && ai.natural);
@@ -132,9 +132,9 @@ ${learned}
 }`;
 }
 
-async function transcribe(b64, env) {
+async function transcribe(b64, env, language = 'pt') {
   const model = '@cf/openai/whisper-large-v3-turbo';
-  const opts = { task: 'transcribe', language: 'pt', vad_filter: true };
+  const opts = { task: 'transcribe', language, vad_filter: true };
   let r;
   try {
     r = await env.AI.run(model, { audio: b64, ...opts });
