@@ -276,7 +276,13 @@
   .tip button { margin-top: 10px; }
 
   /* Главная: серия дней, цель дня, сколько ждёт повтора */
-  .view.menu { overflow-y: auto; }
+  /* по центру, когда влезает; когда нет — прокрутка с самого верха, ничего не обрезается */
+  .view.menu { overflow-y: auto; justify-content: flex-start; gap: 12px; }
+  .view.menu > * { flex-shrink: 0; }
+  .view.menu > :first-child { margin-top: auto; }
+  .view.menu > :last-child { margin-bottom: auto; }
+  .view.menu .menu-btn { padding: 14px 16px; border-radius: 20px; font-size: 17px; }
+  .view.menu .menu-btn::before { width: 44px; height: 44px; flex-basis: 44px; border-radius: 14px; font-size: 22px; }
   .today {
     background: var(--surface); border: 1px solid var(--line); border-radius: 22px; box-shadow: var(--shadow);
     padding: 16px 18px; display: flex; align-items: center; gap: 16px;
