@@ -243,6 +243,82 @@
   .ver { text-align: center; font-size: 12px; color: var(--muted); }
   .hidden { display: none !important; }
 
+  /* Стопка: под карточкой видны края двух следующих */
+  #vCards .card { margin-bottom: 8px; box-shadow: var(--shadow), 0 5px 0 -2px #f3eee3, 0 5px 0 -1px var(--line), 0 10px 0 -5px #ebe5d8, 0 10px 0 -4px var(--line); }
+  #vCards .card.finished { box-shadow: var(--shadow); }
+  .card.up { border-color: #9fd3b6; }
+  .swipe-hint {
+    position: absolute; left: 50%; top: 14px; z-index: 3; transform: translateX(-50%);
+    padding: 6px 14px; border-radius: 999px; font-size: 14px; font-weight: 650;
+    background: rgba(28, 27, 24, .78); color: #fff; opacity: 0; pointer-events: none; white-space: nowrap;
+  }
+  .swipe-hint.good { background: var(--accent); }
+  .toast {
+    position: absolute; left: 50%; bottom: 14px; z-index: 3; transform: translate(-50%, 8px);
+    padding: 8px 14px; border-radius: 999px; font-size: 14px; font-weight: 600; white-space: nowrap;
+    background: var(--accent); color: #fff; box-shadow: 0 6px 16px rgba(15, 122, 82, .28);
+    opacity: 0; pointer-events: none; transition: opacity .2s ease, transform .25s cubic-bezier(.22, 1, .36, 1);
+  }
+  .toast.warn { background: #b86a12; box-shadow: 0 6px 16px rgba(184, 106, 18, .28); }
+  .toast.on { opacity: 1; transform: translate(-50%, 0); }
+  .card.finished .toast, .card.finished .swipe-hint { display: none; }
+  .tip {
+    position: absolute; inset: 0; z-index: 4; display: flex; flex-direction: column; justify-content: center; gap: 10px;
+    padding: 24px; background: rgba(255, 253, 249, .96); text-align: left; cursor: default;
+  }
+  .tip, .tip * { touch-action: auto; }
+  .tip h3 { margin: 0 0 4px; font-size: 20px; letter-spacing: -.3px; }
+  .tip-row { display: flex; align-items: center; gap: 12px; font-size: 15.5px; }
+  .tip-row b {
+    flex: 0 0 44px; height: 44px; border-radius: 14px; display: grid; place-items: center;
+    background: var(--accent-soft); color: var(--accent); font-size: 18px;
+  }
+  .tip button { margin-top: 10px; }
+
+  /* Главная: серия дней, цель дня, сколько ждёт повтора */
+  .view.menu { overflow-y: auto; }
+  .today {
+    background: var(--surface); border: 1px solid var(--line); border-radius: 22px; box-shadow: var(--shadow);
+    padding: 16px 18px; display: flex; align-items: center; gap: 16px;
+  }
+  .streak { flex: 0 0 auto; text-align: center; min-width: 64px; }
+  .streak b { display: block; font-size: 26px; font-weight: 750; letter-spacing: -.5px; font-variant-numeric: tabular-nums; filter: grayscale(1); opacity: .55; }
+  .streak.on b { filter: none; opacity: 1; }
+  .streak span { display: block; font-size: 12px; color: var(--muted); margin-top: 2px; }
+  .goal { flex: 1; min-width: 0; border-left: 1px solid var(--line); padding-left: 16px; }
+  .goal-l { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; font-size: 14px; color: var(--muted); margin-bottom: 8px; }
+  .goal-l b { color: var(--ink); font-size: 15px; font-variant-numeric: tabular-nums; }
+  .goal .bar i { display: block; height: 100%; border-radius: 6px; background: linear-gradient(90deg, var(--accent-2), var(--accent)); transition: width .6s cubic-bezier(.22, 1, .36, 1); }
+  .goal.met .goal-l b { color: var(--accent); }
+  .menu-btn .badge {
+    margin-left: auto; padding: 4px 10px; border-radius: 999px; font-size: 13px; font-weight: 650;
+    background: var(--accent); color: #fff; white-space: nowrap;
+  }
+
+  /* Темы: сколько уже выучено */
+  .topic-tile .ico { position: relative; }
+  .topic-tile.full .ico::after {
+    content: '✓'; position: absolute; right: -2px; bottom: -2px; width: 22px; height: 22px; border-radius: 50%;
+    display: grid; place-items: center; font-size: 12px; font-weight: 800; color: #fff; background: var(--accent);
+    border: 2px solid var(--surface);
+  }
+  .tprog { display: block; width: 70%; height: 5px; margin-top: 10px; border-radius: 5px; background: #ece6d9; overflow: hidden; }
+  .tprog i { display: block; height: 100%; border-radius: 5px; background: linear-gradient(90deg, var(--accent-2), var(--accent)); }
+
+  /* Рейтинг: сводка отделов памяти */
+  .mem-sum {
+    background: var(--surface); border: 1px solid var(--line); border-radius: 22px; box-shadow: var(--shadow);
+    padding: 16px; margin: 6px 0 4px; display: flex; flex-direction: column; gap: 14px;
+  }
+  .mem-bar { display: flex; height: 10px; border-radius: 10px; overflow: hidden; background: #ece6d9; gap: 2px; }
+  .mem-bar i { display: block; height: 100%; }
+  .mem-cols { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; text-align: center; }
+  .mem-cols b { display: block; font-size: 22px; font-weight: 750; letter-spacing: -.4px; font-variant-numeric: tabular-nums; }
+  .mem-cols span { display: inline-flex; align-items: center; gap: 5px; font-size: 12.5px; color: var(--muted); }
+  .mem-cols span::before { content: ''; width: 8px; height: 8px; border-radius: 50%; background: var(--c); }
+  .mem-sum .list-hint { margin: 0; text-align: center; }
+  .mem-sum button { width: 100%; padding: 13px; font-weight: 600; border-radius: 16px; }
+
   /* Итоги урока: кольцо с процентом, счётчик, карточки статистики, одна главная кнопка.
      Кнопки доступны сразу, анимация их не задерживает. */
   .card.finished { cursor: default; }
@@ -311,6 +387,7 @@
 
   <!-- Главное меню -->
   <div id="vHome" class="view menu on">
+    <div class="today" id="today"></div>
     <button class="menu-btn primary hidden" id="goResume" data-ico="▶️">Вернуться к изучению</button>
     <button class="menu-btn" id="goTopics" data-ico="🃏">Слова</button>
     <button class="menu-btn" id="goPhrases" data-ico="💬">Фразы по темам</button>
@@ -318,7 +395,7 @@
     <button class="menu-btn" id="goTest" data-ico="🧠">Тест</button>
     <button class="menu-btn" id="goAdd" data-ico="➕">Добавить</button>
     <button class="menu-btn hidden" id="goSync" data-ico="☁️">Включить синхронизацию</button>
-    <div class="ver">версия 2026-12-23a</div>
+    <div class="ver">версия 2026-12-23b</div>
   </div>
 
   <!-- Добавить: ИИ делает карточку и/или фразу из любого текста -->
@@ -352,6 +429,16 @@
         <div class="details" id="details"></div>
       </div>
       <div class="result hidden" id="result"></div>
+      <div class="swipe-hint" id="swipeHint" aria-hidden="true"></div>
+      <div class="toast" id="toast" role="status"></div>
+      <div class="tip hidden" id="tip">
+        <h3>Как листать карточки</h3>
+        <div class="tip-row"><b>👆</b><span>Тап — перевернуть карточку</span></div>
+        <div class="tip-row"><b>←</b><span>Смахни влево — следующая</span></div>
+        <div class="tip-row"><b>→</b><span>Смахни вправо — предыдущая</span></div>
+        <div class="tip-row"><b>↑</b><span>Смахни вверх — выучил (в тесте — помню)</span></div>
+        <button class="primary" data-act="tipOk">Понятно</button>
+      </div>
     </div>
     <div class="row" id="navRow">
       <button id="prev">← Назад</button>
@@ -778,6 +865,8 @@ function show(name) {
   $(VIEWS[name]).classList.add('on');
   $('back').classList.toggle('hidden', name === 'home');
   if (name === 'home') showResume();
+  if (name === 'topics') buildTopics();
+  if (name === 'phrases' && phrasesBuilt) buildTopicMenu();
   $('ttl').textContent = titleOf(name);
   if (name === 'cards' || name === 'phraseTopic') buildModeSeg();
   if (name === 'cards') applyTestUi();
@@ -795,11 +884,20 @@ function buildTopics() {
   g.innerHTML = '';
   TOPICS.forEach((t, i) => {
     const b = document.createElement('button');
-    b.className = 'topic-tile';
-    b.innerHTML = `<span class="ico">${t.icon || DECK_ICONS[t.id] || '📌'}</span><span class="nm">${esc(t.title)}</span><span class="cnt">${t.cards.length} ${plural(t.cards.length, 'слово', 'слова', 'слов')}</span>`;
+    b.innerHTML = tileHtml(t.icon || DECK_ICONS[t.id] || '📌', t.title, t.id, t.cards, ['слово', 'слова', 'слов'], b);
     b.onclick = () => openWords(i);
     g.appendChild(b);
   });
+}
+
+// Плитка темы: иконка, название, «выучено N из M» и полоска; вся тема выучена — галочка
+function tileHtml(icon, title, id, list, words, el) {
+  const n = list.length, l = new Set(store.get('pt-learned-' + id, []));
+  const done = list.filter(c => l.has(keyOf(c))).length;
+  el.className = 'topic-tile' + (n && done === n ? ' full' : '');
+  const cnt = done ? `выучено ${done} из ${n}` : `${n} ${plural(n, ...words)}`;
+  return `<span class="ico">${icon}</span><span class="nm">${esc(title)}</span><span class="cnt">${cnt}</span>`
+    + (done ? `<span class="tprog"><i style="width:${Math.round(done / n * 100)}%"></i></span>` : '');
 }
 
 // Склонение: 1 слово, 2 слова, 5 слов
@@ -945,6 +1043,22 @@ function showResume() {
   const b = $('goResume');
   b.classList.toggle('hidden', !last);
   if (last) b.textContent = `Вернуться к изучению · ${last.title}`;
+  renderToday();
+}
+
+// Сводка дня на главной: серия дней подряд, цель дня, сколько карточек пора повторить
+function renderToday() {
+  if (!TOPICS.length) return;
+  const n = store.get('pt-act', {})[dayKey(Date.now())] || 0, s = streakDays();
+  const met = n >= GOAL;
+  $('today').innerHTML = `
+    <div class="streak ${s ? 'on' : ''}"><b>🔥 ${s}</b><span>${plural(s, 'день', 'дня', 'дней')} подряд</span></div>
+    <div class="goal ${met ? 'met' : ''}">
+      <div class="goal-l"><span>${met ? 'Цель дня выполнена' : 'Цель дня'}</span><b>${met ? '✓ ' + n : n + ' / ' + GOAL}</b></div>
+      <div class="bar"><i style="width:${Math.min(100, n / GOAL * 100)}%"></i></div>
+    </div>`;
+  const due = testCards(false).length;
+  $('goTest').innerHTML = 'Тест' + (due ? ` <span class="badge">${due} к повтору</span>` : '');
 }
 function resume() {
   const last = store.get('pt-last', null);
@@ -955,7 +1069,7 @@ function resume() {
 function setLearned(key, on) {
   if (on) learned.add(key); else learned.delete(key);
   saveLearned();
-  if (on) memLearned(topicId(), key); else memForget(topicId(), [key]);
+  if (on) { memLearned(topicId(), key); logActivity(); } else memForget(topicId(), [key]);
   rebuildQueue();
   renderList();
 }
@@ -1149,6 +1263,7 @@ function render() {
   const stat = testMode ? testStats() : updateStats();
   const c = queue[pos];
   setFinished(false);
+  maybeTip();
   if (c) lastResult = '';
   if (!c && testMode) return renderTestEnd(stat);
   $('favBtn').classList.toggle('hidden', !c);
@@ -1261,6 +1376,8 @@ function markLearned() {
   learned.add(keyOf(c));
   saveLearned();
   memLearned(topicId(), keyOf(c));
+  logActivity();
+  toast('✓ Выучено · ждёт повтора в «Тесте»');
   if (fastCounts[keyOf(c)]) { delete fastCounts[keyOf(c)]; saveFast(); }
   flipped = false;
   editing = false; assocShown = false;
@@ -1289,6 +1406,8 @@ function handleAct(act, el) {
   }
   if (act === 'testAll') { startTest(true); playCurrent(); return; }
   if (act === 'done') { stopClip(); back(); return; }
+  if (act === 'tipOk') { store.set('pt-tip-cards', true); maybeTip(); return; }
+  if (act === 'testDue') { startTest(false); back(); playCurrent(); return; }
   if (act === 'restore') { $('restore').click(); return; }
   if (c && (act === 'save' || act === 'reset')) {
     const o = overridesFor(c);
@@ -1317,17 +1436,38 @@ document.addEventListener('click', e => {
 // Свайпы: тап — переворот, ← дальше, → назад, ↑ выучил
 const card = $('card');
 let drag = null;
+const reduceMotion = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 card.addEventListener('pointerdown', e => {
-  if (editing || e.target.closest('button, textarea, .spk')) return;
+  if (editing || !queue[pos] || e.target.closest('button, textarea, .spk, .tip')) return;
   drag = { x: e.clientX, y: e.clientY, id: e.pointerId, pic: !!e.target.closest('.pic.ai') };
+  card.style.transition = 'none';
   try { card.setPointerCapture(e.pointerId); } catch (err) {}
 });
+// Подсказка над карточкой: что случится, если отпустить сейчас
+function showHint(dx, dy) {
+  const h = $('swipeHint');
+  let t = '', good = false, k = 0;
+  if (Math.abs(dx) > Math.abs(dy)) { k = Math.abs(dx) / 60; t = dx < 0 ? 'Дальше →' : '← Назад'; }
+  else if (dy < 0) { k = -dy / 60; t = testMode ? '✓ Помню' : '✓ Выучил'; good = true; }
+  k = Math.min(1, Math.max(0, (k - .25) / .75));
+  h.textContent = t;
+  h.classList.toggle('good', good);
+  h.style.opacity = k;
+  card.classList.toggle('up', good && k >= 1);
+}
+function hideHint() { $('swipeHint').style.opacity = 0; card.classList.remove('up'); }
 card.addEventListener('pointermove', e => {
   if (!drag) return;
   const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
   card.style.transform = `translate(${dx}px, ${Math.min(dy, 0)}px) rotate(${dx / 25}deg)`;
+  showHint(dx, dy);
 });
-function resetCard() { card.style.transition = ''; card.style.transform = ''; }
+// Отпустил, не дотянув: карточка пружинит на место
+function resetCard() {
+  hideHint();
+  card.style.transition = reduceMotion() ? 'none' : 'transform .45s cubic-bezier(.34, 1.56, .64, 1)';
+  card.style.transform = '';
+}
 card.addEventListener('pointerup', e => {
   if (!drag) return;
   const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
@@ -1345,15 +1485,57 @@ card.addEventListener('pointerup', e => {
 });
 card.addEventListener('pointercancel', () => { drag = null; resetCard(); });
 
+// Карточка улетает, следующая поднимается из стопки
 function swipeOut(x, y, action) {
-  card.style.transition = 'transform .2s';
-  card.style.transform = `translate(${x}px, ${y}px)`;
+  hideHint();
+  card.style.transition = 'transform .2s ease-in, opacity .2s ease-in';
+  card.style.transform = `translate(${x}px, ${y}px) rotate(${x ? Math.sign(x) * 12 : 0}deg)`;
+  card.style.opacity = '0';
   setTimeout(() => {
     card.style.transition = 'none';
     card.style.transform = '';
+    card.style.opacity = '';
     action();
+    if (!reduceMotion() && queue[pos]) {
+      card.animate([{ transform: 'translateY(10px) scale(.96)', opacity: .5 }, { transform: 'none', opacity: 1 }],
+        { duration: 260, easing: 'cubic-bezier(.22, 1, .36, 1)' });
+    }
     requestAnimationFrame(() => { card.style.transition = ''; });
   }, 200);
+}
+
+// Короткий ответ на действие внизу карточки
+let toastTimer = 0;
+function toast(text, warn) {
+  const t = $('toast');
+  t.textContent = text;
+  t.classList.toggle('warn', !!warn);
+  t.classList.add('on');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => t.classList.remove('on'), 1600);
+}
+
+// Подсказка жестов — один раз, при первом открытии карточек
+function maybeTip() {
+  $('tip').classList.toggle('hidden', !!store.get('pt-tip-cards', false) || !queue[pos]);
+}
+
+// ===== Активность по дням: серия и цель дня =====
+const GOAL = 10;
+function dayKey(t) { return new Date(t).toLocaleDateString('sv'); }
+function logActivity() {
+  const a = store.get('pt-act', {}), d = dayKey(Date.now());
+  a[d] = (a[d] || 0) + 1;
+  const keep = dayKey(Date.now() - 90 * DAY);
+  Object.keys(a).forEach(k => { if (k < keep) delete a[k]; });
+  store.set('pt-act', a);
+}
+function streakDays() {
+  const a = store.get('pt-act', {});
+  let t = Date.now(), n = 0;
+  if (!a[dayKey(t)]) t -= DAY; // сегодня ещё не занимался — серия держится со вчера
+  while (a[dayKey(t)]) { n++; t -= DAY; }
+  return n;
 }
 
 function switchStage() {
@@ -1494,11 +1676,14 @@ function testAnswer(ok) {
     mem[id] = m;
     store.set('pt-mem', mem);
     testOk++;
+    toast(`✓ Помню · снова ${dueText(m.d - now)}`);
   } else {
     const k = 'pt-learned-' + c._t;
     store.set(k, store.get(k, []).filter(x => x !== keyOf(c)));
     memForget(c._t, [keyOf(c)]);
+    toast('↺ Не вспомнил · вернулась в изучение', true);
   }
+  logActivity();
   queue.splice(pos, 1);
   testDone++;
   if (pos >= queue.length) pos = 0;
@@ -1555,7 +1740,18 @@ function renderTestEnd(stat) {
 function renderRating() {
   const now = Date.now(), mem = memAll();
   const items = allLearnedCards().map(c => ({ c, m: mem[memId(c)] || { f: now, r: 0, d: now } }));
-  let html = '';
+  // Сводка: полоса по отделам памяти, числа и кнопка повтора, если пора
+  const TC = ['#e0a100', '#34a878', '#0f7a52'];
+  const counts = TIERS.map(t => items.filter(x => tierOf(x.m, now) === t).length);
+  const due = items.filter(x => x.m.d <= now).length;
+  const next = items.length ? Math.min(...items.map(x => x.m.d)) : 0;
+  let html = `<div class="mem-sum">
+    <div class="mem-bar">${items.length ? counts.map((n, i) => n ? `<i style="flex:${n};background:${TC[i]}"></i>` : '').join('') : ''}</div>
+    <div class="mem-cols">${TIERS.map((t, i) => `<div><b>${counts[i]}</b><span style="--c:${TC[i]}">${t.short}</span></div>`).join('')}</div>
+    ${!items.length ? '<div class="list-hint">Выучи карточки в «Словах» или «Фразах» — они появятся здесь.</div>'
+      : due ? `<button class="primary" data-act="testDue">Повторить сейчас · ${due}</button>`
+      : `<div class="list-hint">Сейчас повторять нечего · следующий повтор ${dueText(next - now)}</div>`}
+  </div>`;
   TIERS.forEach(t => {
     const g = items.filter(x => tierOf(x.m, now) === t).sort((a, b) => b.m.r - a.m.r || a.m.d - b.m.d);
     html += `<h2>${t.title} · ${g.length}</h2><div class="list-hint">${t.hint}</div>`;
@@ -1572,8 +1768,7 @@ function buildTopicMenu() {
   m.innerHTML = '';
   PHRASES.forEach((t, ti) => {
     const b = document.createElement('button');
-    b.className = 'topic-tile';
-    b.innerHTML = `<span class="ico">${t.icon || TOPIC_ICONS[ti] || '📌'}</span><span class="nm">${esc(t.title)}</span><span class="cnt">${t.items.length} ${plural(t.items.length, 'фраза', 'фразы', 'фраз')}</span>`;
+    b.innerHTML = tileHtml(t.icon || TOPIC_ICONS[ti] || '📌', t.title, 'ph_' + ti, phraseCards(ti), ['фраза', 'фразы', 'фраз'], b);
     b.onclick = () => openPhraseTopic(ti);
     m.appendChild(b);
   });
