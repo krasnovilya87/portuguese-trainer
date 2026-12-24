@@ -1,0 +1,98 @@
+[
+{"topic":"В магазине","questions":[
+{"q": "Posso ajudar?", "ru": "Вам помочь?", "a": "Não, obrigado, só estou olhando.", "a_ru": "Нет, спасибо, я просто смотрю."},
+{"q": "Você está procurando alguma coisa?", "ru": "Вы что-то ищете?", "a": "Estou, sim. Estou procurando uma camiseta.", "a_ru": "Да. Я ищу футболку."},
+{"q": "Qual é o seu tamanho?", "ru": "Какой у вас размер?", "a": "Eu uso M.", "a_ru": "Я ношу M."},
+{"q": "Ficou bom?", "ru": "Подошло?", "a": "Ficou um pouco grande. Tem um tamanho menor?", "a_ru": "Немного велико. Есть размер поменьше?"},
+{"q": "Prefere outra cor?", "ru": "Хотите другой цвет?", "a": "Tem em azul?", "a_ru": "Есть в синем?"},
+{"q": "Mais alguma coisa?", "ru": "Что-нибудь ещё?", "a": "Não, só isso, obrigado.", "a_ru": "Нет, только это, спасибо."},
+{"q": "Vai pagar no cartão ou no Pix?", "ru": "Будете платить картой или через Pix?", "a": "No cartão, por favor.", "a_ru": "Картой, пожалуйста."},
+{"q": "Débito ou crédito?", "ru": "Дебетовая или кредитная?", "a": "Crédito, por favor.", "a_ru": "Кредитная, пожалуйста."},
+{"q": "CPF na nota?", "ru": "CPF в чек?", "a": "Não precisa, obrigado.", "a_ru": "Не нужно, спасибо."},
+{"q": "Quer uma sacola?", "ru": "Нужен пакет?", "a": "Quero, sim, por favor.", "a_ru": "Да, пожалуйста."}
+]},
+{"topic":"В кафе и ресторане","questions":[
+{"q": "Quantas pessoas?", "ru": "Сколько вас?", "a": "Somos dois.", "a_ru": "Нас двое."},
+{"q": "Já sabe o que vai pedir?", "ru": "Уже знаете, что будете заказывать?", "a": "Ainda não. Pode me dar um minutinho?", "a_ru": "Ещё нет. Можно минутку?"},
+{"q": "O que você vai querer?", "ru": "Что будете?", "a": "Eu quero o frango com arroz, por favor.", "a_ru": "Мне курицу с рисом, пожалуйста."},
+{"q": "E para beber?", "ru": "А что будете пить?", "a": "Um suco de laranja, por favor.", "a_ru": "Апельсиновый сок, пожалуйста."},
+{"q": "Com gelo?", "ru": "Со льдом?", "a": "Sem gelo, por favor.", "a_ru": "Без льда, пожалуйста."},
+{"q": "Qual o ponto da carne?", "ru": "Какой прожарки мясо?", "a": "Ao ponto, por favor.", "a_ru": "Средней прожарки, пожалуйста."},
+{"q": "Está tudo bem com a comida?", "ru": "С едой всё хорошо?", "a": "Está ótimo, obrigado!", "a_ru": "Всё отлично, спасибо!"},
+{"q": "Vai querer sobremesa?", "ru": "Будете десерт?", "a": "Não, obrigado. Só um café.", "a_ru": "Нет, спасибо. Только кофе."},
+{"q": "É para comer aqui ou para levar?", "ru": "Здесь или с собой?", "a": "Para levar, por favor.", "a_ru": "С собой, пожалуйста."},
+{"q": "Vai pagar junto ou separado?", "ru": "Платите вместе или раздельно?", "a": "Junto, por favor.", "a_ru": "Вместе, пожалуйста."}
+]},
+{"topic":"В отеле","questions":[
+{"q": "Boa tarde! Você tem reserva?", "ru": "Добрый день! У вас есть бронь?", "a": "Tenho, sim. Em nome de Ilya.", "a_ru": "Да, на имя Илья."},
+{"q": "Pode me mostrar um documento?", "ru": "Можете показать документ?", "a": "Claro, aqui está o meu passaporte.", "a_ru": "Конечно, вот мой паспорт."},
+{"q": "Quantas noites você vai ficar?", "ru": "Сколько ночей вы пробудете?", "a": "Vou ficar três noites.", "a_ru": "Я пробуду три ночи."},
+{"q": "Prefere cama de casal ou de solteiro?", "ru": "Двуспальную кровать или односпальную?", "a": "De casal, por favor.", "a_ru": "Двуспальную, пожалуйста."},
+{"q": "Vai querer café da manhã?", "ru": "Будете завтракать?", "a": "Vou, sim. Que horas começa?", "a_ru": "Да. Во сколько начинается?"},
+{"q": "Precisa de ajuda com a bagagem?", "ru": "Помочь с багажом?", "a": "Não precisa, obrigado.", "a_ru": "Не нужно, спасибо."},
+{"q": "Está tudo certo com o quarto?", "ru": "С номером всё в порядке?", "a": "O ar-condicionado não está funcionando.", "a_ru": "Кондиционер не работает."},
+{"q": "A que horas você vai fazer o check-out?", "ru": "Во сколько вы выезжаете?", "a": "Amanhã ao meio-dia.", "a_ru": "Завтра в полдень."},
+{"q": "Vai pagar agora ou no check-out?", "ru": "Оплатите сейчас или при выезде?", "a": "Agora, no cartão.", "a_ru": "Сейчас, картой."},
+{"q": "Como foi a estadia?", "ru": "Как вам у нас понравилось?", "a": "Foi ótima, obrigado!", "a_ru": "Отлично, спасибо!"}
+]},
+{"topic":"Транспорт","questions":[
+{"q": "Você é o Ilya?", "ru": "Вы Илья?", "a": "Sou, sim. Boa tarde!", "a_ru": "Да. Добрый день!"},
+{"q": "Para onde você vai?", "ru": "Куда едете?", "a": "Vou para o centro.", "a_ru": "Еду в центр."},
+{"q": "Qual é o endereço?", "ru": "Какой адрес?", "a": "Rua das Flores, número cem.", "a_ru": "Улица дас Флорис, дом сто."},
+{"q": "Quer que eu ligue o ar?", "ru": "Включить кондиционер?", "a": "Pode ligar, por favor.", "a_ru": "Включите, пожалуйста."},
+{"q": "Posso te deixar aqui?", "ru": "Можно вас здесь высадить?", "a": "Pode, sim. Obrigado!", "a_ru": "Да, можно. Спасибо!"},
+{"q": "Você está esperando qual ônibus?", "ru": "Какой автобус вы ждёте?", "a": "O ônibus para o centro.", "a_ru": "Автобус до центра."},
+{"q": "Você vai descer em qual parada?", "ru": "На какой остановке выходите?", "a": "Na próxima.", "a_ru": "На следующей."},
+{"q": "Já passou o cartão?", "ru": "Вы уже приложили карту?", "a": "Ainda não. Aceita cartão de crédito?", "a_ru": "Ещё нет. Можно кредитной картой?"},
+{"q": "É a primeira vez que você vem aqui?", "ru": "Вы здесь впервые?", "a": "É, sim. Cheguei semana passada.", "a_ru": "Да. Приехал на прошлой неделе."},
+{"q": "Vai de Uber ou de ônibus?", "ru": "Поедете на Uber или на автобусе?", "a": "Vou de ônibus, é mais barato.", "a_ru": "На автобусе, так дешевле."}
+]},
+{"topic":"Знакомство","questions":[
+{"q": "Oi, tudo bem?", "ru": "Привет, как дела?", "a": "Tudo bem, e você?", "a_ru": "Всё хорошо, а у тебя?"},
+{"q": "Como você se chama?", "ru": "Как тебя зовут?", "a": "Eu me chamo Ilya.", "a_ru": "Меня зовут Илья."},
+{"q": "De onde você é?", "ru": "Откуда ты?", "a": "Eu sou da Rússia.", "a_ru": "Я из России."},
+{"q": "Há quanto tempo você está no Brasil?", "ru": "Сколько ты уже в Бразилии?", "a": "Estou aqui há duas semanas.", "a_ru": "Я здесь две недели."},
+{"q": "Onde você mora?", "ru": "Где ты живёшь?", "a": "Moro em Florianópolis, no Centro.", "a_ru": "Я живу во Флорианополисе, в центре."},
+{"q": "Por que você veio para o Brasil?", "ru": "Почему ты приехал в Бразилию?", "a": "Eu gosto do clima e das praias.", "a_ru": "Мне нравятся климат и пляжи."},
+{"q": "Você fala português muito bem!", "ru": "Ты хорошо говоришь по-португальски!", "a": "Obrigado, mas ainda estou aprendendo.", "a_ru": "Спасибо, но я ещё учусь."},
+{"q": "Você está gostando daqui?", "ru": "Тебе здесь нравится?", "a": "Estou adorando!", "a_ru": "Очень нравится!"},
+{"q": "Vamos tomar um café um dia desses?", "ru": "Выпьем кофе на днях?", "a": "Vamos, sim! Que dia você pode?", "a_ru": "Давай! В какой день ты можешь?"},
+{"q": "Você tem WhatsApp?", "ru": "У тебя есть WhatsApp?", "a": "Tenho. Me passa o seu número?", "a_ru": "Есть. Дашь свой номер?"}
+]},
+{"topic":"На улице","questions":[
+{"q": "Você está perdido? Posso ajudar?", "ru": "Вы заблудились? Помочь?", "a": "Estou, sim. Onde fica a praça?", "a_ru": "Да. Где площадь?"},
+{"q": "Para onde você quer ir?", "ru": "Куда вам нужно?", "a": "Quero ir para a rodoviária.", "a_ru": "Мне нужно на автовокзал."},
+{"q": "Você está a pé ou de carro?", "ru": "Вы пешком или на машине?", "a": "Estou a pé.", "a_ru": "Я пешком."},
+{"q": "Sabe onde fica o mercado?", "ru": "Не знаете, где рынок?", "a": "Desculpa, não sei. Não sou daqui.", "a_ru": "Извините, не знаю. Я не местный."},
+{"q": "Tem horas?", "ru": "Не подскажете, который час?", "a": "São três e meia.", "a_ru": "Половина четвёртого."},
+{"q": "Você é turista?", "ru": "Вы турист?", "a": "Não, agora eu moro aqui.", "a_ru": "Нет, я теперь здесь живу."},
+{"q": "Quer que eu tire uma foto?", "ru": "Вас сфотографировать?", "a": "Quero, sim! Obrigado.", "a_ru": "Да, спасибо!"},
+{"q": "Sabe se a farmácia está aberta?", "ru": "Не знаете, аптека открыта?", "a": "Acho que fecha às dez.", "a_ru": "Кажется, закрывается в десять."},
+{"q": "É longe daqui?", "ru": "Это далеко отсюда?", "a": "Não, fica a dez minutos a pé.", "a_ru": "Нет, десять минут пешком."},
+{"q": "Está gostando da cidade?", "ru": "Вам нравится город?", "a": "Muito! A cidade é linda.", "a_ru": "Очень! Город красивый."}
+]},
+{"topic":"О себе","questions":[
+{"q": "Quantos anos você tem?", "ru": "Сколько тебе лет?", "a": "Eu tenho trinta e nove anos.", "a_ru": "Мне тридцать девять лет."},
+{"q": "O que você faz?", "ru": "Чем ты занимаешься?", "a": "Eu sou engenheiro de controle de qualidade.", "a_ru": "Я инженер по контролю качества."},
+{"q": "Em que área você trabalha?", "ru": "В какой сфере ты работаешь?", "a": "Eu trabalho na área de construção civil.", "a_ru": "Я работаю в строительстве."},
+{"q": "O que você gosta de fazer no tempo livre?", "ru": "Что ты любишь делать в свободное время?", "a": "Eu adoro jogar padel e ir à academia.", "a_ru": "Обожаю играть в падел и ходить в спортзал."},
+{"q": "Você pratica algum esporte?", "ru": "Ты занимаешься спортом?", "a": "Pratico, sim. Faço natação e academia.", "a_ru": "Да. Плаваю и хожу в зал."},
+{"q": "Faz tempo que você estuda português?", "ru": "Ты давно учишь португальский?", "a": "Faz uns três meses.", "a_ru": "Месяца три."},
+{"q": "Por que você está aprendendo português?", "ru": "Зачем ты учишь португальский?", "a": "Porque agora eu moro no Brasil.", "a_ru": "Потому что я теперь живу в Бразилии."},
+{"q": "Você gosta de cozinhar?", "ru": "Ты любишь готовить?", "a": "Gosto, mas cozinho pouco.", "a_ru": "Люблю, но готовлю редко."},
+{"q": "Qual é a sua comida brasileira favorita?", "ru": "Какая твоя любимая бразильская еда?", "a": "Eu adoro pão de queijo.", "a_ru": "Обожаю пан-ди-кейжу."},
+{"q": "Quais são os seus planos para o ano que vem?", "ru": "Какие у тебя планы на следующий год?", "a": "Eu estou planejando achar um trabalho aqui.", "a_ru": "Я планирую найти здесь работу."}
+]},
+{"topic":"Базовые вопросы","questions":[
+{"q": "Você entendeu?", "ru": "Ты понял?", "a": "Não entendi. Pode repetir, por favor?", "a_ru": "Не понял. Можешь повторить, пожалуйста?"},
+{"q": "Como posso te ajudar?", "ru": "Чем могу помочь?", "a": "Você pode falar mais devagar, por favor?", "a_ru": "Можете говорить помедленнее, пожалуйста?"},
+{"q": "Você precisa de alguma coisa?", "ru": "Тебе что-нибудь нужно?", "a": "Preciso de água, por favor.", "a_ru": "Мне нужна вода, пожалуйста."},
+{"q": "O que você quer fazer hoje?", "ru": "Что ты хочешь сегодня делать?", "a": "Eu quero ir à praia.", "a_ru": "Я хочу на пляж."},
+{"q": "Você pode amanhã?", "ru": "Ты можешь завтра?", "a": "Posso, sim. Que horas?", "a_ru": "Могу. Во сколько?"},
+{"q": "Que horas são?", "ru": "Который час?", "a": "São duas da tarde.", "a_ru": "Два часа дня."},
+{"q": "Você gostaria de um café?", "ru": "Хочешь кофе?", "a": "Gostaria, sim. Obrigado!", "a_ru": "С удовольствием, спасибо!"},
+{"q": "Você tem tempo agora?", "ru": "У тебя сейчас есть время?", "a": "Agora não, mas mais tarde sim.", "a_ru": "Сейчас нет, но позже да."},
+{"q": "Você sabe onde fica o banheiro?", "ru": "Ты знаешь, где туалет?", "a": "Não sei. Vou perguntar.", "a_ru": "Не знаю. Спрошу."},
+{"q": "Quando você pode visitar o apartamento?", "ru": "Когда вы можете посмотреть квартиру?", "a": "Posso amanhã de manhã.", "a_ru": "Могу завтра утром."}
+]}
+]

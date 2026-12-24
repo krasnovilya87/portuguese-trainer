@@ -1,4 +1,4 @@
-// Cloudflare Worker для кнопки «Добавить» на сайте Portuguese-trainer.
+// Cloudflare Worker для кнопки «Добавить» и режима «Диалог» на сайте Portuguese-trainer.
 //
 // Что делает:
 // 1. Принимает POST /add с текстом (любой язык) и PIN.
@@ -25,7 +25,7 @@ export default {
     if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: cors });
     const url = new URL(req.url);
     if (req.method === 'GET' && url.pathname === '/pic') return getPic(env.DB, url);
-    if (req.method !== 'POST' || !['/add', '/state', '/pic', '/pic/save'].includes(url.pathname)) {
+    if (req.method !== 'POST' || !['/add', '/state', '/pic', '/pic/save', '/dialog'].includes(url.pathname)) {
       return json({ error: 'not_found' }, 404, cors);
     }
     let body;
@@ -38,6 +38,10 @@ export default {
         const r = url.pathname === '/pic' ? await makePic(body, env) : await savePic(env.DB, body);
         return json(r, r.error ? 400 : 200, cors);
       } catch (e) { return json({ error: 'failed', detail: String(e && e.message || e) }, 500, cors); }
+    }
+    if (url.pathname === '/dialog') {
+      try { const r = await checkDialog(body, env); return json(r, r.error ? 400 : 200, cors); }
+      catch (e) { return json({ error: 'failed', detail: String(e && e.message || e) }, 500, cors); }
     }
     if (url.pathname === '/state') {
       try { return json(await syncState(env.DB, body.items), 200, cors); }
@@ -60,6 +64,65 @@ export default {
     }
   },
 };
+
+// ===== Режим «Диалог» =====
+// POST /dialog {pin, q, target?, text? | audio? (base64), mode: 'write' | 'speak'}
+// Голос (audio) сначала переводим в текст Whisper'ом (Workers AI), потом Gemini проверяет ответ
+// и предлагает, как сказать естественно. Ответ: {heard, ok, natural, note}.
+export async function checkDialog(body, env, deps = {}) {
+  const str = v => (typeof v === 'string' ? v.trim() : '');
+  const q = str(body.q).slice(0, 300);
+  const target = str(body.target).slice(0, 300);
+  if (!q) return { error: 'no_question' };
+  let heard = str(body.text).slice(0, 500);
+  const spoken = !!body.audio;
+  if (spoken) {
+    const audio = String(body.audio);
+    if (audio.length > 6000000) return { error: 'audio_too_long' };
+    heard = await (deps.transcribe || transcribe)(audio, env);
+    if (!heard) return { heard: '', ok: false, natural: '', note: 'Не удалось разобрать речь. Попробуй ещё раз, ближе к микрофону.' };
+  }
+  if (!heard) return { error: 'empty' };
+  const ai = await (deps.ask || (p => askGemini(p, env)))(dialogPrompt(q, heard, target, spoken));
+  const ok = !!(ai && ai.ok === true);
+  return { heard, ok, natural: str(ai && ai.natural) || heard, note: str(ai && ai.note) };
+}
+
+export function dialogPrompt(q, answer, target, spoken) {
+  const how = spoken
+    ? 'устно (текст распознан автоматически, поэтому не придирайся к пунктуации, заглавным буквам и знакам ударения)'
+    : 'письменно';
+  const learned = target
+    ? `Ученик заранее выучил такой ответ: "${target}". Совпадать дословно не нужно: главное, чтобы ответ был правильным, естественным и подходил к вопросу.\n`
+    : '';
+  return `Ты учитель бразильского португальского (pt-BR) для русскоговорящего ученика-мужчины.
+Бразилец спросил ученика: "${q}"
+Ученик ответил ${how}:
+<<<${answer}>>>
+${learned}
+Оцени ответ и верни только JSON:
+{
+  "ok": true, если ответ подходит к вопросу, грамматически правильный и звучит естественно для бразильца; иначе false,
+  "natural": "как это естественно сказал бы бразилец, сохраняя смысл ученика; если ответ уже хороший, верни его почти без изменений; если ученик ответил не по-португальски, переведи его ответ на pt-BR",
+  "note": "одно-два коротких предложения по-русски: что исправлено и почему; если всё хорошо, коротко похвали"
+}`;
+}
+
+async function transcribe(b64, env) {
+  const model = '@cf/openai/whisper-large-v3-turbo';
+  const opts = { task: 'transcribe', language: 'pt', vad_filter: true };
+  let r;
+  try {
+    r = await env.AI.run(model, { audio: b64, ...opts });
+  } catch (e) {
+    // на случай, если модель ждёт массив байтов, а не base64
+    const bin = atob(b64);
+    const bytes = new Array(bin.length);
+    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    r = await env.AI.run(model, { audio: bytes, ...opts });
+  }
+  return String((r && r.text) || '').trim();
+}
 
 // ===== Синхронизация состояния сайта (D1) =====
 // Каждая запись — ключ localStorage сайта, его значение (JSON-строка) и время правки (мс).
