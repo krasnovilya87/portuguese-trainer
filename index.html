@@ -254,7 +254,7 @@
   }
   .swipe-hint.good { background: var(--accent); }
   .toast {
-    position: absolute; left: 50%; bottom: 14px; z-index: 3; transform: translate(-50%, 8px);
+    position: absolute; left: 50%; top: 14px; z-index: 3; transform: translate(-50%, -8px);
     padding: 8px 14px; border-radius: 999px; font-size: 14px; font-weight: 600; white-space: nowrap;
     background: var(--accent); color: #fff; box-shadow: 0 6px 16px rgba(15, 122, 82, .28);
     opacity: 0; pointer-events: none; transition: opacity .2s ease, transform .25s cubic-bezier(.22, 1, .36, 1);
@@ -373,7 +373,9 @@
   .ring .num small { display: block; font-size: 12.5px; font-weight: 500; letter-spacing: 0; color: var(--muted); margin-top: 2px; }
   .result h2 { margin: 0; font-size: 25px; font-weight: 700; letter-spacing: -.4px; }
   .result .lead { margin: -10px 0 0; color: var(--muted); font-size: 15px; }
-  .chips { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 10px; width: 100%; }
+  .chips { display: grid; grid-template-columns: repeat(auto-fit, minmax(90px, 1fr)); gap: 8px; width: 100%; }
+  .chip b { white-space: nowrap; }
+  .chip b.long { font-size: 17px; line-height: 26px; }
   .chip {
     background: #faf7f0; border: 1px solid var(--line); border-radius: 18px; padding: 12px 10px;
     animation: chipIn .45s cubic-bezier(.22, 1, .36, 1) both; animation-delay: calc(.35s + var(--i) * .09s);
@@ -423,7 +425,7 @@
     <button class="menu-btn" id="goTest" data-ico="🧠">Тест</button>
     <button class="menu-btn" id="goAdd" data-ico="➕">Добавить</button>
     <button class="menu-btn hidden" id="goSync" data-ico="☁️">Включить синхронизацию</button>
-    <div class="ver">версия 2026-12-23c</div>
+    <div class="ver">версия 2026-12-23d</div>
   </div>
 
   <!-- Добавить: ИИ делает карточку и/или фразу из любого текста -->
@@ -1282,7 +1284,7 @@ function renderResult(r) {
     </div>
     <div role="status"><h2>${esc(r.title)}</h2></div>
     <p class="lead">${esc(r.lead)}</p>
-    <div class="chips">${r.chips.map((c, i) => `<div class="chip ${c.tone || ''}" style="--i:${i}"><b>${esc(c.v)}</b><span>${esc(c.l)}</span></div>`).join('')}</div>
+    <div class="chips">${r.chips.map((c, i) => `<div class="chip ${c.tone || ''}" style="--i:${i}"><b${String(c.v).length > 4 ? ' class="long"' : ''}>${esc(c.v)}</b><span>${esc(c.l)}</span></div>`).join('')}</div>
     <div class="acts">${r.acts.map(a => `<button data-act="${a.act}"${a.primary ? ' class="primary"' : ''}>${esc(a.label)}</button>`).join('')}</div>`;
   const val = $('result').querySelector('.val'), num = $('resNum');
   const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -1753,11 +1755,11 @@ function renderTestEnd(stat) {
     renderResult({
       pct, ringLabel: 'помню', celebrate: pct >= 80,
       title: pct === 100 ? 'Без ошибок' : pct >= 80 ? 'Отличный повтор' : 'Тест пройден',
-      lead: `${testTotal} ${plural(testTotal, 'карточка', 'карточки', 'карточек')} повторено`,
+      lead: `${testTotal} ${plural(testTotal, 'карточка повторена', 'карточки повторены', 'карточек повторено')}`,
       chips: [
         { v: testOk, l: 'помню', tone: 'good' },
         { v: miss, l: miss ? 'вернулись в изучение' : 'забытых нет', tone: miss ? 'warn' : '' },
-        { v: ds.length ? dueText(Math.min(...ds) - Date.now()) : '—', l: 'следующий повтор' },
+        { v: ds.length ? dueText(Math.min(...ds) - Date.now()).replace(/^через /, '') : '—', l: 'до повтора' },
       ],
       acts: [{ act: 'done', label: 'Готово', primary: true }, ...(ds.length ? [{ act: 'testAll', label: 'Повторить все выученные' }] : [])],
     });
