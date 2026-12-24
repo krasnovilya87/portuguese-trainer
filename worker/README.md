@@ -38,7 +38,7 @@
    Закоммить и отправь в main.
 6. На сайте: главный экран → «Добавить» → введи слово → «Создать». PIN спросит один раз.
 
-Модель Gemini задаётся в `wrangler.toml` (`GEMINI_MODEL`). После правки снова `npx wrangler deploy`.
+Модель Gemini задаётся в `wrangler.toml` (`GEMINI_MODEL`), запасная на случай перегрузки — `GEMINI_FALLBACK_MODEL`. После правки снова `npx wrangler deploy`.
 
 ## Важно
 
