@@ -173,13 +173,32 @@ export async function addEntry(text, env, deps = {}) {
 
   const head = await gh.headSha();
   const read = async p => ({ path: p, ...(await gh.readFile(p, head)) });
+  const updated = { card: null, phrase: null };
   const [decksF, phrasesF, conjF, picsF, translitF] = await Promise.all(
     ['decks.json', 'phrases.json', 'conj.json', 'pics.json', 'translit.json'].map(read));
   const decks = JSON.parse(decksF.text);
   const phrases = JSON.parse(phrasesF.text);
 
+  const given = splitGiven(text);
   const ai = normalizeAi(await ask(buildPrompt(text, decks, phrases)), decks, phrases, text);
-  applyGiven(ai, splitGiven(text));
+  applyGiven(ai, given);
+  // «фраза = перевод» для того, что уже есть: меняем перевод в старом, нового не создаём
+  if (given) {
+    const k = normKey(given.pt);
+    const hitDeck = decks.find(d => d.cards.some(x => normKey(x.front) === k));
+    const ti = phrases.findIndex(t => t.items.some(x => normKey(x.pt) === k));
+    if (hitDeck || ti >= 0) { ai.card = null; ai.phrase = null; }
+    if (hitDeck) {
+      const card = hitDeck.cards.find(x => normKey(x.front) === k);
+      card.tr = given.tr;
+      updated.card = { deck: hitDeck.id, deckTitle: hitDeck.title, newDeck: null, card, updated: true };
+    }
+    if (ti >= 0) {
+      const item = phrases[ti].items.find(x => normKey(x.pt) === k);
+      item.tr = given.tr;
+      updated.phrase = { topicIndex: ti, topic: phrases[ti].title, newTopic: null, item, updated: true };
+    }
+  }
 
   const changes = [];          // {path, content (utf-8) | base64 | sha}
   const out = { input: text, card: null, phrase: null, skipped: [] };
@@ -249,6 +268,8 @@ export async function addEntry(text, env, deps = {}) {
     }
   }
 
+  if (updated.card) out.card = updated.card;
+  if (updated.phrase) out.phrase = updated.phrase;
   if (!out.card && !out.phrase) {
     out.nothing = true;
     return out;
@@ -266,7 +287,8 @@ export async function addEntry(text, env, deps = {}) {
   if (out.phrase) changes.push({ path: 'phrases.json', content: dumpPhrases(phrases) });
 
   const what = [out.card && `карточка «${out.card.card.front}»`, out.phrase && `фраза «${out.phrase.item.pt}»`].filter(Boolean).join(' и ');
-  out.commit = await gh.commit(head, changes, `Добавлена ${what}`);
+  const verb = (out.card || out.phrase).updated ? 'Изменён перевод:' : 'Добавлена';
+  out.commit = await gh.commit(head, changes, `${verb} ${what}`);
   return out;
 }
 

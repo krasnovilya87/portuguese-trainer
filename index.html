@@ -425,7 +425,7 @@
     <button class="menu-btn" id="goTest" data-ico="🧠">Тест</button>
     <button class="menu-btn" id="goAdd" data-ico="➕">Добавить</button>
     <button class="menu-btn hidden" id="goSync" data-ico="☁️">Включить синхронизацию</button>
-    <div class="ver">версия 2026-12-24a</div>
+    <div class="ver">версия 2026-12-24b</div>
   </div>
 
   <!-- Добавить: ИИ делает карточку и/или фразу из любого текста -->
@@ -1826,7 +1826,8 @@ function mergeAdded(r) {
   if (r.card) {
     let t = TOPICS.find(x => x.id === r.card.deck);
     if (!t && r.card.newDeck) { t = { ...r.card.newDeck, cards: [] }; TOPICS.push(t); }
-    if (t && !t.cards.some(x => keyOf(x) === keyOf(r.card.card))) t.cards.push(r.card.card);
+    const old = t && t.cards.find(x => keyOf(x) === keyOf(r.card.card));
+    if (old) Object.assign(old, r.card.card); else if (t) t.cards.push(r.card.card);
     const k = normKey(r.card.card.front);
     if (r.card.emoji) PICS[k] = r.card.emoji;
     if (r.card.translit) TRANS[k] = r.card.translit;
@@ -1836,7 +1837,8 @@ function mergeAdded(r) {
   if (r.phrase) {
     let t = PHRASES[r.phrase.topicIndex];
     if (!t && r.phrase.newTopic) { t = { ...r.phrase.newTopic, items: [] }; PHRASES[r.phrase.topicIndex] = t; }
-    if (t && !t.items.some(x => normKey(x.pt) === normKey(r.phrase.item.pt))) t.items.push(r.phrase.item);
+    const old = t && t.items.find(x => normKey(x.pt) === normKey(r.phrase.item.pt));
+    if (old) Object.assign(old, r.phrase.item); else if (t) t.items.push(r.phrase.item);
     if (phrasesBuilt) buildTopicMenu();
   }
 }
@@ -1845,14 +1847,14 @@ function addResultHtml(r) {
   const parts = [];
   if (r.card) {
     const c = r.card.card;
-    parts.push(`<div class="res go" data-open="${esc(r.card.deck)}" data-key="${esc(keyOf(c))}"><span>🃏 Карточка в ${r.card.newDeck ? 'новый набор ' : ''}«${esc(r.card.deckTitle)}»: <b>${esc(c.front)}</b> — ${esc(c.tr)}</span></div>`);
+    parts.push(`<div class="res go" data-open="${esc(r.card.deck)}" data-key="${esc(keyOf(c))}"><span>🃏 ${r.card.updated ? 'Перевод изменён, карточка' : 'Карточка'} в ${r.card.newDeck ? 'новый набор ' : ''}«${esc(r.card.deckTitle)}»: <b>${esc(c.front)}</b> — ${esc(c.tr)}</span></div>`);
   }
   if (r.phrase) {
     const it = r.phrase.item;
-    parts.push(`<div class="res go" data-open="ph_${r.phrase.topicIndex}" data-key="${esc(normKey(it.pt))}"><span>💬 Фраза в ${r.phrase.newTopic ? 'новую тему ' : ''}«${esc(r.phrase.topic)}»: <b>${esc(it.pt)}</b> — ${esc(it.tr)}</span></div>`);
+    parts.push(`<div class="res go" data-open="ph_${r.phrase.topicIndex}" data-key="${esc(normKey(it.pt))}"><span>💬 ${r.phrase.updated ? 'Перевод изменён, фраза' : 'Фраза'} в ${r.phrase.newTopic ? 'новую тему ' : ''}«${esc(r.phrase.topic)}»: <b>${esc(it.pt)}</b> — ${esc(it.tr)}</span></div>`);
   }
   for (const s of r.skipped || []) {
-    parts.push(`<div class="res muted">Уже есть: ${esc(s.front || s.pt)}</div>`);
+    parts.push(`<div class="res muted">Уже есть: ${esc(s.front || s.pt)}. Чтобы поменять перевод, напиши «${esc(s.front || s.pt)} = новый перевод».</div>`);
   }
   if (r.nothing && !(r.skipped || []).length) parts.push('<div class="res muted">ИИ не понял, что из этого сделать. Попробуй написать по-другому.</div>');
   if (r.card || r.phrase) parts.push('<div class="muted">На других устройствах появится через пару минут, когда обновится сайт.</div>');
