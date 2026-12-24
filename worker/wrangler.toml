@@ -8,6 +8,7 @@ compatibility_date = "2026-12-01"
 GITHUB_REPO = "krasnovilya87/portuguese-trainer"
 GITHUB_BRANCH = "main"
 GEMINI_MODEL = "gemini-3.5-flash-lite"
+GEMINI_FALLBACK_MODEL = "gemini-3.1-flash-lite"  # запасная модель, если основная перегружена (ошибка 503)
 ALLOWED_ORIGINS = "https://pt.nexorvip.trade,https://krasnovilya87.github.io,https://portuguese-trainer.krasnovilya87.workers.dev"
 
 # Картинки-ассоциации на карточках (бесплатная квота Workers AI)
