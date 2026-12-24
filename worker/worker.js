@@ -179,6 +179,7 @@ export async function addEntry(text, env, deps = {}) {
   const phrases = JSON.parse(phrasesF.text);
 
   const ai = normalizeAi(await ask(buildPrompt(text, decks, phrases)), decks, phrases, text);
+  applyGiven(ai, splitGiven(text));
 
   const changes = [];          // {path, content (utf-8) | base64 | sha}
   const out = { input: text, card: null, phrase: null, skipped: [] };
@@ -295,6 +296,19 @@ async function addAudio(changes, path, text, library, tts) {
   }
 }
 
+// «para onde vai = куда едет (транспорт)»: португальский и нужный перевод заданы самим учеником
+export function splitGiven(text) {
+  const m = String(text).match(/^\s*(.+?)\s*(?:=|\s[—–-]\s)\s*(.+?)\s*$/s);
+  return m ? { pt: m[1], tr: m[2] } : null;
+}
+
+// Заданные учеником текст и перевод не меняем, что бы ни ответил ИИ
+export function applyGiven(ai, given) {
+  if (!given) return;
+  if (ai.card) { ai.card.front = given.pt; ai.card.tr = given.tr; ai.card.translit = ptToRu(given.pt); }
+  if (ai.phrase) { ai.phrase.pt = given.pt; ai.phrase.tr = given.tr; ai.phrase.tl = ptToRu(given.pt); }
+}
+
 // ===== Gemini =====
 export function buildPrompt(text, decks, phrases) {
   const deckList = decks.map(d => `- ${d.id}: ${d.title} (например: ${d.cards.slice(0, 3).map(c => c.front).join(', ')})`).join('\n');
@@ -311,6 +325,10 @@ export function buildPrompt(text, decks, phrases) {
 - Если это фраза или предложение для живого общения, сделай фразу (phrase).
 - Если уместно и то и другое (например, выражение плюс полезная фраза с ним), сделай оба.
 - Если смысл непонятен, верни card и phrase равными null.
+- Если текст вида «португальский = русский» (или через тире), ученик сам задал фразу и её перевод:
+  возьми португальскую часть как front/pt и русскую как tr СИМВОЛ В СИМВОЛ, ничего не исправляй
+  и не переводи заново; пояснение в скобках оставь в переводе. Остальное (тема, пример,
+  ассоциация) подбирай под ЭТОТ смысл. Сделай что-то одно: card или phrase, по правилам выше.
 
 Наборы карточек (поле deck — id из списка):
 ${deckList}
@@ -381,7 +399,8 @@ export function parseJsonLoose(s) {
 export function normalizeAi(ai, decks, phrases, input = '') {
   const str = v => (typeof v === 'string' ? v.trim() : '');
   const out = { card: null, phrase: null };
-  const oneWord = !/\s/.test(String(input).trim());
+  const given = splitGiven(input);
+  const oneWord = !/\s/.test(String(given ? given.pt : input).trim());
   let c = ai && ai.card;
   const p = ai && ai.phrase;
   // одно слово — всегда карточка: если ИИ сделал только фразу, превращаем её в карточку
