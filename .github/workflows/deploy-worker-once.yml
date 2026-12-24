@@ -1,0 +1,35 @@
+# Разовая выкладка Worker'а из папки worker (кнопка «Добавить», картинки, синхронизация, «Диалог»).
+# Запускается только при push в ветку deploy-worker. Секреты Worker'а (GEMINI_API_KEY, GITHUB_TOKEN, APP_PIN)
+# хранятся в Cloudflare и при выкладке не меняются.
+name: Deploy worker (one-off)
+
+on:
+  push:
+    branches: [deploy-worker]
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Deploy worker
+        working-directory: worker
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: e3f2776ce7fe3921e466df3bebff9ede
+        run: npx --yes wrangler@4 deploy
+
+      - name: Check /dialog answers (401 without PIN, not 404)
+        run: |
+          sleep 10
+          code=$(curl -s -o /dev/null -w '%{http_code}' -X POST https://portuguese-trainer-add.krasnovilya87.workers.dev/dialog -H 'Content-Type: application/json' -d '{}')
+          echo "POST /dialog -> $code"
+          test "$code" = "401"
