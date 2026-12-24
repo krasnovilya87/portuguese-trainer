@@ -442,7 +442,7 @@
     <button class="menu-btn" id="goTest" data-ico="🧠">Тест</button>
     <button class="menu-btn" id="goAdd" data-ico="➕">Добавить</button>
     <button class="menu-btn hidden" id="goSync" data-ico="☁️">Включить синхронизацию</button>
-    <div class="ver">версия 2026-12-24c</div>
+    <div class="ver">версия 2026-12-24d</div>
   </div>
 
   <!-- Добавить: ИИ делает карточку и/или фразу из любого текста -->
@@ -1854,7 +1854,8 @@ function openPhraseTopic(ti, screen) {
 
 // ===== Диалог =====
 // Вопросы по темам фраз лежат в dialogs.json (составлены один раз, озвучены Antonio).
-// Этап 1: пишешь ответ, ИИ поправляет, исправленный ответ сохраняется (store → D1, на всех устройствах).
+// Этап 1: пишешь ответ по-русски, ИИ говорит эту мысль естественно по-португальски; фраза сохраняется
+// как твой ответ (store → D1, на всех устройствах).
 // Этап 2: те же вопросы, отвечаешь голосом (Whisper → текст → проверка).
 // Этап 3: вопросы звучат подряд без текста на экране, отвечаешь голосом.
 const DLG_API = ADD_API.replace(/\/add$/, '/dialog');
@@ -1923,9 +1924,9 @@ function renderDialog(autoplay) {
 
   h += `<div class="dlg-card">${qBlock(dlgStage === 3)}`;
   if (dlgStage === 1) {
-    if (mine) h += `<div class="dlg-mine">Твой ответ: <b>${esc(mine.natural)}</b> <button class="spk" data-dlg="say" data-text="${esc(mine.natural)}">🔊</button></div>`;
-    h += `<textarea id="dlgText" class="ta" rows="2" placeholder="Напиши ответ по-португальски"></textarea>
-      <div class="row"><button class="primary" data-dlg="check">Проверить</button><button data-dlg="hint">Подсказка</button></div>
+    if (mine) h += `<div class="dlg-mine">Твой ответ: <b>${esc(mine.natural)}</b> <button class="spk" data-dlg="say" data-text="${esc(mine.natural)}">🔊</button><div class="dlg-ru">${esc(mine.mine)}</div></div>`;
+    h += `<textarea id="dlgText" class="ta" rows="2" placeholder="${mine ? 'Ответить иначе: напиши по-русски' : 'Напиши ответ по-русски, как сказал бы сам'}"></textarea>
+      <div class="row"><button class="primary" data-dlg="check">По-португальски</button><button data-dlg="hint">Подсказка</button></div>
       <div id="dlgHint" class="dlg-hint hidden">Пример: <b>${esc(q.a)}</b><br><span class="dlg-ru">${esc(q.a_ru)}</span></div>`;
   } else {
     const target = dlgTarget(dlgTi, qi, s);
@@ -1952,7 +1953,8 @@ function showDlgResult(r) {
   if (r.error) { el.innerHTML = `<div class="res err">${esc(r.error)}</div>`; return; }
   let h = '';
   if (r.heard && dlgStage > 1) h += `<div class="dlg-heard">Ты сказал: «${esc(r.heard)}»</div>`;
-  if (r.ok) h += `<div class="res">✅ ${esc(r.note || 'Отлично!')}</div>`;
+  if (dlgStage === 1 && r.natural) h += `<div class="res">По-португальски: <b>${esc(r.natural)}</b> <button class="spk" data-dlg="say" data-text="${esc(r.natural)}">🔊</button>${r.note ? `<div class="dlg-ru">${esc(r.note)}</div>` : ''}<div class="dlg-ru">Сохранено как твой ответ для этапов «Устно» и «Диалог».</div></div>`;
+  else if (r.ok) h += `<div class="res">✅ ${esc(r.note || 'Отлично!')}</div>`;
   else if (r.natural) h += `<div class="res">Как сказать естественно: <b>${esc(r.natural)}</b> <button class="spk" data-dlg="say" data-text="${esc(r.natural)}">🔊</button>${r.note ? `<div class="dlg-ru">${esc(r.note)}</div>` : ''}</div>`;
   else if (r.note) h += `<div class="res err">${esc(r.note)}</div>`;
   el.innerHTML = h;
@@ -1975,7 +1977,7 @@ async function dlgCheckText() {
   if (!text || dlgBusy) return;
   const ti = dlgTi, s = dlgState(ti), qi = s.pos[1] || 0, q = DIALOGS[ti].questions[qi];
   dlgBusy = true;
-  $('dlgRes').innerHTML = '<div class="res muted">ИИ проверяет…</div>';
+  $('dlgRes').innerHTML = '<div class="res muted">ИИ составляет фразу…</div>';
   const r = await dlgAsk({ mode: 'write', q: q.q, text });
   dlgBusy = false;
   if (!r.error) {
