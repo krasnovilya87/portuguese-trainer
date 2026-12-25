@@ -16,6 +16,7 @@
 // Переменные (wrangler.toml): GITHUB_REPO, GITHUB_BRANCH, GEMINI_MODEL, ALLOWED_ORIGINS
 
 import { ptToRu } from '../ptru.mjs';
+import { synthesize, workerConnect } from './edgetts.js';
 
 const GH = 'https://api.github.com';
 
@@ -25,7 +26,12 @@ export default {
     if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: cors });
     const url = new URL(req.url);
     if (req.method === 'GET' && url.pathname === '/pic') return getPic(env.DB, url);
-    if (req.method !== 'POST' || !['/add', '/state', '/pic', '/pic/save', '/dialog'].includes(url.pathname)) {
+    // проверка озвучки после выкладки: одна и та же короткая фраза, без PIN
+    if (req.method === 'GET' && url.pathname === '/tts/selftest') {
+      try { const mp3 = await ttsCached('Olá, tudo bem?', env); return json({ ok: true, bytes: mp3.length }, 200, cors); }
+      catch (e) { return json({ ok: false, error: String(e && e.message || e) }, 502, cors); }
+    }
+    if (req.method !== 'POST' || !['/add', '/state', '/pic', '/pic/save', '/dialog', '/tts'].includes(url.pathname)) {
       return json({ error: 'not_found' }, 404, cors);
     }
     let body;
@@ -38,6 +44,14 @@ export default {
         const r = url.pathname === '/pic' ? await makePic(body, env) : await savePic(env.DB, body);
         return json(r, r.error ? 400 : 200, cors);
       } catch (e) { return json({ error: 'failed', detail: String(e && e.message || e) }, 500, cors); }
+    }
+    if (url.pathname === '/tts') {
+      const text = String(body.text || '').trim().slice(0, 400);
+      if (!text) return json({ error: 'empty' }, 400, cors);
+      try {
+        const mp3 = await ttsCached(text, env);
+        return new Response(mp3, { status: 200, headers: { 'Content-Type': 'audio/mpeg', 'Cache-Control': 'private, max-age=86400', ...cors } });
+      } catch (e) { return json({ error: 'tts_failed', detail: String(e && e.message || e) }, 502, cors); }
     }
     if (url.pathname === '/dialog') {
       try { const r = await checkDialog(body, env); return json(r, r.error ? 400 : 200, cors); }
@@ -85,6 +99,11 @@ export async function checkDialog(body, env, deps = {}) {
     return { heard: str(heard) };
   }
   if (body.mode === 'scene') return sceneTurn(body, env, deps);
+  if (body.mode === 'translit') {
+    // русская транскрипция для фраз (по тем же правилам, что у карточек)
+    const texts = (Array.isArray(body.texts) ? body.texts : []).slice(0, 60).map(t => str(t).slice(0, 300));
+    return { tl: texts.map(t => (t ? ptToRu(t) : '')) };
+  }
   if (!q) return { error: 'no_question' };
   let heard = str(body.text).slice(0, 500);
   // spoken: текст пришёл из распознавания (возможно, поправлен руками), к пунктуации не придираемся
@@ -99,7 +118,8 @@ export async function checkDialog(body, env, deps = {}) {
   const ask = deps.ask || (p => askGemini(p, env));
   const ai = await ask(dialogPrompt(q, heard, target, spoken));
   const ok = !!(ai && ai.ok === true);
-  return { heard, ok, natural: str(ai && ai.natural) || heard, note: str(ai && ai.note) };
+  const natural = str(ai && ai.natural) || heard;
+  return { heard, ok, natural, tl: ptToRu(natural), note: str(ai && ai.note) };
 }
 
 // Этап 1: живая сцена. ИИ играет роль (продавец, официант…), ученик отвечает по-русски,
@@ -118,6 +138,8 @@ export async function sceneTurn(body, env, deps = {}) {
   const ai = await ask(scenePrompt(scene, history, answer));
   const me = answer ? { pt: str(ai && ai.me && ai.me.pt), note: str(ai && ai.me && ai.me.note, 400) } : null;
   const next = { pt: str(ai && ai.ai && ai.ai.pt), ru: str(ai && ai.ai && ai.ai.ru) };
+  if (me) me.tl = ptToRu(me.pt);
+  next.tl = ptToRu(next.pt);
   if (answer && !me.pt) return { error: 'ИИ не смог составить фразу. Попробуй сказать по-другому.' };
   if (!next.pt) return { error: 'ИИ не ответил. Попробуй ещё раз.' };
   const mine = history.filter(l => l.who === 'me').length + (answer ? 1 : 0);
@@ -260,6 +282,23 @@ async function savePic(db, body) {
   await picTables(db);
   await db.prepare('INSERT OR REPLACE INTO pics (k, h, img) VALUES (?1, ?2, ?3)').bind(k, h, img).run();
   return { ok: true };
+}
+
+// Озвучка голосом Antonio (Microsoft Edge). Готовый mp3 кладём в кэш Cloudflare на 30 дней,
+// чтобы повтор той же реплики звучал сразу и не обращался к Microsoft ещё раз.
+export async function ttsCached(text, env, deps = {}) {
+  const voice = env.EDGE_TTS_VOICE || 'pt-BR-AntonioNeural';
+  const cache = deps.cache || (typeof caches !== 'undefined' ? caches.default : null);
+  const hash = [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(voice + '|' + text)))]
+    .map(b => b.toString(16).padStart(2, '0')).join('');
+  const key = new Request(`https://tts-cache.local/${voice}/${hash}.mp3`);
+  if (cache) {
+    const hit = await cache.match(key);
+    if (hit) return new Uint8Array(await hit.arrayBuffer());
+  }
+  const mp3 = await (deps.synthesize || synthesize)(text, deps.connect || workerConnect, voice);
+  if (cache) await cache.put(key, new Response(mp3, { headers: { 'Content-Type': 'audio/mpeg', 'Cache-Control': 'public, max-age=2592000' } }));
+  return mp3;
 }
 
 function corsHeaders(req, env) {
