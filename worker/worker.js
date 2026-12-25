@@ -3,9 +3,9 @@
 // Что делает:
 // 1. Принимает POST /add с текстом (любой язык) и PIN.
 // 2. Просит Gemini сделать карточку и/или фразу и выбрать категорию.
-// 3. Озвучивает новое португальское слово, пример и фразу тем же голосом
-//    Google Translate, что и библиотека mp3 (скрипты make_*_audio.py используют gTTS).
-//    Если такой текст уже озвучен в библиотеке, берёт готовый mp3.
+// 3. Озвучивает новое португальское слово, пример и фразу голосом Antonio (pt-BR-AntonioNeural,
+//    Microsoft Edge, см. edgetts.js), как и вся библиотека mp3. Если такой текст уже озвучен
+//    в библиотеке, берёт готовый mp3. Голос Google не используется.
 // 4. Одним коммитом дописывает всё в репозиторий на GitHub (decks.json, phrases.json,
 //    conj.json, pics.json, translit.json, audio/*.mp3). GitHub Pages обновляет сайт сам.
 //
@@ -296,7 +296,15 @@ export async function ttsCached(text, env, deps = {}) {
     const hit = await cache.match(key);
     if (hit) return new Uint8Array(await hit.arrayBuffer());
   }
-  const mp3 = await (deps.synthesize || synthesize)(text, deps.connect || workerConnect, voice);
+  // связь с Microsoft иногда обрывается: повторяем с паузой
+  const wait = deps.wait || (ms => new Promise(r => setTimeout(r, ms)));
+  let mp3, last;
+  for (const pause of [0, 700, 1500, 3000]) {
+    if (pause) await wait(pause);
+    try { mp3 = await (deps.synthesize || synthesize)(text, deps.connect || workerConnect, voice); break; }
+    catch (e) { last = e; }
+  }
+  if (!mp3) throw last;
   if (cache) await cache.put(key, new Response(mp3, { headers: { 'Content-Type': 'audio/mpeg', 'Cache-Control': 'public, max-age=2592000' } }));
   return mp3;
 }
@@ -330,7 +338,7 @@ const pad2 = n => String(n).padStart(2, '0');
 export async function addEntry(text, env, deps = {}) {
   const gh = deps.gh || makeGitHub(env);
   const ask = deps.ask || (prompt => askGemini(prompt, env));
-  const tts = deps.tts || googleTts;
+  const tts = deps.tts || (async t => toBase64(await ttsCached(t, env)));
 
   const head = await gh.headSha();
   const read = async p => ({ path: p, ...(await gh.readFile(p, head)) });
@@ -475,7 +483,8 @@ async function addAudio(changes, path, text, library, tts) {
     const b64 = await tts(text);
     if (b64) changes.push({ path, base64: b64 });
   } catch (e) {
-    // нет озвучки — сайт прочитает текст встроенным голосом браузера
+    // озвучка не получилась даже после повторов: mp3 не кладём, GitHub Action
+    // «Edge voice for new audio» озвучит недостающий файл тем же голосом Antonio
   }
 }
 
@@ -650,29 +659,10 @@ export function uniqueDeckId(title, decks) {
   return id;
 }
 
-// ===== Озвучка: тот же голос Google Translate (pt, домен com.br), что и gTTS =====
-export async function googleTts(text) {
-  if (!text || text.length > 100) return null; // длинный текст gTTS делит на куски; здесь не нужно
-  const rpc = [[['jQ1olc', JSON.stringify([text, 'pt', null, 'null']), null, 'generic']]];
-  const r = await fetch('https://translate.google.com.br/_/TranslateWebserverUi/data/batchexecute', {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/x-www-form-urlencoded;charset=utf-8',
-      'Referer': 'http://translate.google.com/',
-      'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36',
-    },
-    body: 'f.req=' + encodeURIComponent(JSON.stringify(rpc)),
-  });
-  if (!r.ok) return null;
-  return extractTtsAudio(await r.text());
-}
-
-export function extractTtsAudio(raw) {
-  for (const line of String(raw).split('\n')) {
-    const m = line.match(/jQ1olc","\[\\"(.*)\\"]/);
-    if (m && m[1]) return m[1];
-  }
-  return null;
+function toBase64(bytes) {
+  let bin = '';
+  for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  return btoa(bin);
 }
 
 // ===== Запись файлов в формате, в котором они уже лежат в репозитории =====
