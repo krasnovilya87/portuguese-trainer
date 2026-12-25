@@ -33,3 +33,8 @@ jobs:
           code=$(curl -s -o /dev/null -w '%{http_code}' -X POST https://portuguese-trainer-add.krasnovilya87.workers.dev/dialog -H 'Content-Type: application/json' -d '{}')
           echo "POST /dialog -> $code"
           test "$code" = "401"
+      - name: Check Antonio voice from inside the Worker
+        if: always()
+        run: |
+          sleep 5
+          curl -s -w '\nHTTP %{http_code}\n' https://portuguese-trainer-add.krasnovilya87.workers.dev/tts/selftest
