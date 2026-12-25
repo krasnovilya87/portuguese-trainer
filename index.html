@@ -209,6 +209,7 @@
   .dlg-line.ai { background: rgba(127,127,127,.12); align-self: flex-start; }
   .dlg-line.me { background: var(--accent-soft); align-self: flex-end; }
   .dlg-line .dlg-tools { margin-top: 4px; }
+  .dlg-line .ph-tl, .dlg-card .ph-tl { margin-top: 1px; }
   .dlg-who { color: var(--muted); font-size: 12.5px; font-weight: 600; margin-bottom: 2px; }
   .scn-list { display: flex; flex-direction: column; gap: 10px; }
   .scn-row { display: flex; gap: 8px; align-items: stretch; }
@@ -465,7 +466,7 @@
     <button class="menu-btn" id="goTest" data-ico="🧠">Тест</button>
     <button class="menu-btn" id="goAdd" data-ico="➕">Добавить</button>
     <button class="menu-btn hidden" id="goSync" data-ico="☁️">Включить синхронизацию</button>
-    <div class="ver">версия 2026-12-24f</div>
+    <div class="ver">версия 2026-12-25a</div>
   </div>
 
   <!-- Добавить: ИИ делает карточку и/или фразу из любого текста -->
@@ -1891,6 +1892,52 @@ function openPhraseTopic(ti, screen) {
 // Этап 2: повтор сохранённого диалога: звучит реплика ИИ, ты отвечаешь своей фразой вслух.
 // Этап 3: то же без текста на экране.
 const DLG_API = ADD_API.replace(/\/add$/, '/dialog');
+const TTS_API = ADD_API.replace(/\/add$/, '/tts');
+
+// Реплики диалога читает Antonio (тот же голос, что у карточек): Worker озвучивает фразу через
+// Microsoft Edge и запоминает mp3. Если озвучка недоступна, читает голос браузера.
+const dlgVoice = new Map();   // текст → адрес mp3 в памяти страницы
+function dlgVoiceUrl(text) {
+  const pin = store.get('pt-add-pin', '');
+  if (!text || !pin) return Promise.resolve(null);
+  if (!dlgVoice.has(text)) {
+    dlgVoice.set(text, fetch(TTS_API, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ pin, text }) })
+      .then(r => (r.ok ? r.blob() : null))
+      .then(b => (b && b.size > 500 ? URL.createObjectURL(b) : null))
+      .catch(() => null)
+      .then(u => { if (!u) dlgVoice.delete(text); return u; }));
+  }
+  return dlgVoice.get(text);
+}
+let dlgSayN = 0;
+async function dlgSay(text) {
+  if (!text) return;
+  const n = ++dlgSayN;
+  stopClip();
+  if (window.speechSynthesis) speechSynthesis.cancel();
+  const url = await dlgVoiceUrl(text);
+  if (n !== dlgSayN) return;           // за это время нажали другую реплику
+  playClip(url, text);                 // без mp3 playClip сам включит голос браузера
+}
+const dlgTl = l => (l && l.tl ? `<div class="ph-tl">${esc(l.tl)}</div>` : '');
+
+// У реплик, сохранённых до появления транскрипции, её нет: один раз дозапрашиваем у Worker
+const dlgTlAsked = new Set();
+async function dlgFillTl(ti, sid) {
+  const run = dlgRun(ti, sid), miss = run.lines.filter(l => l.pt && !l.tl);
+  const key = ti + '|' + sid + '|' + miss.map(l => l.pt).join('|');
+  if (!miss.length || dlgTlAsked.has(key) || !store.get('pt-add-pin', '')) return;
+  dlgTlAsked.add(key);
+  const r = await dlgAsk({ mode: 'translit', texts: miss.map(l => l.pt) });
+  if (r.error || !Array.isArray(r.tl)) return;
+  const cur = dlgRun(ti, sid);
+  const byPt = new Map(miss.map((l, i) => [l.pt, r.tl[i]]));
+  let changed = false;
+  cur.lines.forEach(l => { if (!l.tl && byPt.get(l.pt)) { l.tl = byPt.get(l.pt); changed = true; } });
+  if (!changed) return;
+  dlgSaveRun(ti, sid, cur);
+  if (dlgHere(ti, sid) && dlgEditIdx < 0 && !dlgRec && !dlgBusy) renderDialog(false);
+}
 let SCENES = [];
 let dlgTi = 0, dlgSid = '', dlgStage = 1, dlgRec = null, dlgBusy = false, dlgLast = null, dlgDraft = null, dlgEditIdx = -1;
 
@@ -2024,13 +2071,14 @@ function renderDialog(autoplay) {
   if ($('dlgText') && typed) $('dlgText').value = typed;
   if (dlgDraft && dlgDraft.ti === dlgTi && dlgDraft.sid === dlgSid && dlgDraft.stage === dlgStage && dlgDraft.idx === dlgCurIdx(run)) dlgShowDraft(dlgDraft.text);
   if (dlgLast && dlgLast.sid === dlgSid && dlgLast.stage === dlgStage && dlgLast.idx === dlgCurIdx(run)) showDlgResult(dlgLast.r);
+  dlgFillTl(dlgTi, dlgSid);
   if (dlgStage === 1) {
     const log = $('dlgLog');
     if (log) log.lastElementChild && log.lastElementChild.scrollIntoView({ block: 'nearest' });
     if (!run.lines.length && pin && !dlgBusy) dlgStartScene();
   } else if (autoplay) {
     const prev = dlgPrevAi(run);
-    if (prev) speakText(prev.pt);
+    if (prev) dlgSay(prev.pt);
   }
 }
 
@@ -2052,13 +2100,13 @@ function dlgStage1Html(sc, run) {
   const lastMe = dlgMine(run).slice(-1)[0];
   run.lines.forEach((l, i) => {
     if (l.who === 'ai') {
-      h += `<div class="dlg-line ai"><div class="dlg-who">${esc(dlgRole(sc))}</div><b>${esc(l.pt)}</b> <button class="spk" data-dlg="say" data-text="${esc(l.pt)}">🔊</button>
+      h += `<div class="dlg-line ai"><div class="dlg-who">${esc(dlgRole(sc))}</div><b>${esc(l.pt)}</b> <button class="spk" data-dlg="say" data-text="${esc(l.pt)}">🔊</button>${dlgTl(l)}
         ${l.ru ? `<button class="mini" data-dlg="tr" data-i="${i}">Перевод</button><div class="dlg-ru hidden" id="dlgTr${i}">${esc(l.ru)}</div>` : ''}</div>`;
     } else if (dlgEditIdx === i) {
       h += `<div class="dlg-line me"><div class="dlg-who">Ты</div><textarea id="dlgEditNat" class="ta" rows="2">${esc(l.pt)}</textarea>
         <div class="row dlg-tools"><button class="mini" data-dlg="editsave" data-i="${i}">Сохранить</button><button class="mini" data-dlg="editcancel">Отмена</button></div></div>`;
     } else {
-      h += `<div class="dlg-line me"><div class="dlg-who">Ты</div><b>${esc(l.pt)}</b> <button class="spk" data-dlg="say" data-text="${esc(l.pt)}">🔊</button>
+      h += `<div class="dlg-line me"><div class="dlg-who">Ты</div><b>${esc(l.pt)}</b> <button class="spk" data-dlg="say" data-text="${esc(l.pt)}">🔊</button>${dlgTl(l)}
         ${l.ru ? `<div class="dlg-ru">${esc(l.ru)}</div>` : ''}${l.note ? `<div class="dlg-ru">💡 ${esc(l.note)}</div>` : ''}
         <div class="row dlg-tools"><button class="mini" data-dlg="edit" data-i="${i}">✏️ Исправить</button>${i === lastMe ? `<button class="mini" data-dlg="undo">↩ Ответить иначе</button>` : ''}</div></div>`;
     }
@@ -2088,13 +2136,13 @@ function dlgReplayHtml(sc, run) {
     h += dlgStage === 3
       ? `<div class="dlg-q dlg-hidden">🎧 Слушай собеседника</div>
          <div class="row dlg-tools"><button class="mini" data-dlg="say" data-text="${esc(prev.pt)}">🔁 Повторить</button><button class="mini" data-dlg="showq">Показать текст</button></div>
-         <div class="dlg-q-text hidden"><div class="dlg-q">${esc(prev.pt)}</div><div class="dlg-ru">${esc(prev.ru || '')}</div></div>`
-      : `<div class="dlg-who">${esc(dlgRole(sc))}</div><div class="dlg-q">${esc(prev.pt)} <button class="spk" data-dlg="say" data-text="${esc(prev.pt)}">🔊</button></div><div class="dlg-ru">${esc(prev.ru || '')}</div>`;
+         <div class="dlg-q-text hidden"><div class="dlg-q">${esc(prev.pt)}</div>${dlgTl(prev)}<div class="dlg-ru">${esc(prev.ru || '')}</div></div>`
+      : `<div class="dlg-who">${esc(dlgRole(sc))}</div><div class="dlg-q">${esc(prev.pt)} <button class="spk" data-dlg="say" data-text="${esc(prev.pt)}">🔊</button></div>${dlgTl(prev)}<div class="dlg-ru">${esc(prev.ru || '')}</div>`;
   } else {
     h += `<div class="dlg-ru">Ты начинаешь разговор.</div>`;
   }
   h += `<div class="row dlg-tools"><button class="mini" data-dlg="showa">Показать мой ответ</button></div>
-    <div id="dlgAns" class="dlg-mine hidden">Твой ответ: <b>${esc(me.pt)}</b> <button class="spk" data-dlg="say" data-text="${esc(me.pt)}">🔊</button>${me.ru ? `<div class="dlg-ru">${esc(me.ru)}</div>` : ''}</div>
+    <div id="dlgAns" class="dlg-mine hidden">Твой ответ: <b>${esc(me.pt)}</b> <button class="spk" data-dlg="say" data-text="${esc(me.pt)}">🔊</button>${dlgTl(me)}${me.ru ? `<div class="dlg-ru">${esc(me.ru)}</div>` : ''}</div>
     <button class="primary dlg-mic" data-dlg="mic">🎤 Ответить голосом</button>
     <div id="dlgRecUI"></div>
     <div id="dlgSpokenBox" class="hidden">
@@ -2106,7 +2154,7 @@ function dlgReplayHtml(sc, run) {
   // после моей последней реплики — заключительные слова собеседника
   const after = run.lines[mine[k] + 1];
   if (k === n - 1 && after && after.who === 'ai' && dlgLast && dlgLast.stage === dlgStage && dlgLast.idx === k) {
-    h += `<div class="dlg-line ai"><div class="dlg-who">${esc(dlgRole(sc))}</div><b>${esc(after.pt)}</b> <button class="spk" data-dlg="say" data-text="${esc(after.pt)}">🔊</button></div>`;
+    h += `<div class="dlg-line ai"><div class="dlg-who">${esc(dlgRole(sc))}</div><b>${esc(after.pt)}</b> <button class="spk" data-dlg="say" data-text="${esc(after.pt)}">🔊</button>${dlgTl(after)}</div>`;
   }
   h += `</div>`;
   if (k === n - 1 && dlgLast && dlgLast.stage === dlgStage && dlgLast.idx === k) {
@@ -2124,7 +2172,7 @@ function showDlgResult(r) {
   let h = '';
   if (r.heard) h += `<div class="dlg-heard">Твой ответ: «${esc(r.heard)}»</div>`;
   if (r.ok) h += `<div class="res">✅ ${esc(r.note || 'Отлично!')}</div>`;
-  else if (r.natural) h += `<div class="res">Как сказать естественно: <b>${esc(r.natural)}</b> <button class="spk" data-dlg="say" data-text="${esc(r.natural)}">🔊</button>${r.note ? `<div class="dlg-ru">${esc(r.note)}</div>` : ''}</div>`;
+  else if (r.natural) h += `<div class="res">Как сказать естественно: <b>${esc(r.natural)}</b> <button class="spk" data-dlg="say" data-text="${esc(r.natural)}">🔊</button>${dlgTl({ tl: r.tl })}${r.note ? `<div class="dlg-ru">${esc(r.note)}</div>` : ''}</div>`;
   else if (r.note) h += `<div class="res err">${esc(r.note)}</div>`;
   el.innerHTML = h;
 }
@@ -2155,13 +2203,13 @@ async function dlgStartScene() {
   dlgBusy = false;
   if (!r.error && r.ai) {
     const run = dlgRun(ti, sid);
-    if (!run.lines.length) { run.lines.push({ who: 'ai', pt: r.ai.pt, ru: r.ai.ru || '' }); run.done = !!r.done; dlgSaveRun(ti, sid, run); }
+    if (!run.lines.length) { run.lines.push({ who: 'ai', pt: r.ai.pt, ru: r.ai.ru || '', tl: r.ai.tl || '' }); run.done = !!r.done; dlgSaveRun(ti, sid, run); }
   }
   if (!dlgHere(ti, sid, 1)) return;
   dlgLast = null;
   renderDialog(false);
   if (r.error) $('dlgRes').innerHTML = `<div class="res err">${esc(r.error)}</div>`;
-  else speakText(r.ai.pt);
+  else dlgSay(r.ai.pt);
 }
 
 // Этап 1: мой ответ по-русски → моя фраза на pt-BR и следующая реплика ИИ
@@ -2181,8 +2229,8 @@ async function dlgSend() {
   dlgBusy = false;
   if (!r.error && r.me && r.ai) {
     const cur = dlgRun(ti, sid);
-    cur.lines.push({ who: 'me', pt: r.me.pt, ru: text, note: r.me.note || '' });
-    cur.lines.push({ who: 'ai', pt: r.ai.pt, ru: r.ai.ru || '' });
+    cur.lines.push({ who: 'me', pt: r.me.pt, ru: text, note: r.me.note || '', tl: r.me.tl || '' });
+    cur.lines.push({ who: 'ai', pt: r.ai.pt, ru: r.ai.ru || '', tl: r.ai.tl || '' });
     cur.done = !!r.done;
     dlgSaveRun(ti, sid, cur);
   }
@@ -2190,7 +2238,7 @@ async function dlgSend() {
   if (!r.error && $('dlgText')) $('dlgText').value = '';
   renderDialog(false);
   if (r.error) { $('dlgRes').innerHTML = `<div class="res err">${esc(r.error)}</div>`; if ($('dlgText')) $('dlgText').value = text; }
-  else speakText(r.ai.pt);
+  else dlgSay(r.ai.pt);
 }
 
 // Этапы 2 и 3: проверить мою фразу (распознанную и, возможно, поправленную)
@@ -2214,7 +2262,7 @@ async function dlgCheckSpoken() {
   if (dlgHere(ti, sid, stage)) {
     renderDialog(false);
     const after = run.lines[dlgMine(run)[k] + 1];
-    if (!r.error && k === dlgMine(run).length - 1 && after && after.who === 'ai') speakText(after.pt);
+    if (!r.error && k === dlgMine(run).length - 1 && after && after.who === 'ai') dlgSay(after.pt);
   }
 }
 
@@ -2378,7 +2426,7 @@ $('dlgBody').addEventListener('click', e => {
   if (!b) return;
   e.stopPropagation();
   const act = b.dataset.dlg, i = +b.dataset.i;
-  if (act === 'say') speakText(b.dataset.text);
+  if (act === 'say') dlgSay(b.dataset.text);
   else if (act === 'tr') { const el = $('dlgTr' + i); if (el) el.classList.toggle('hidden'); }
   else if (act === 'showa') $('dlgAns').classList.toggle('hidden');
   else if (act === 'showq') document.querySelector('.dlg-q-text').classList.toggle('hidden');
@@ -2394,7 +2442,7 @@ $('dlgBody').addEventListener('click', e => {
   else if (act === 'editsave') {
     const v = (($('dlgEditNat') && $('dlgEditNat').value) || '').trim();
     const run = dlgRun(dlgTi, dlgSid);
-    if (v && run.lines[i] && run.lines[i].who === 'me') { run.lines[i].pt = v; run.lines[i].note = ''; dlgSaveRun(dlgTi, dlgSid, run); }
+    if (v && run.lines[i] && run.lines[i].who === 'me') { run.lines[i].pt = v; run.lines[i].note = ''; run.lines[i].tl = ''; dlgSaveRun(dlgTi, dlgSid, run); }
     dlgEditIdx = -1; renderDialog(false);
   }
   else if (act === 'undo') {
