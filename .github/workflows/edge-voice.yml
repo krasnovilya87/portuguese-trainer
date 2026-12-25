@@ -1,4 +1,4 @@
-# New clips from the "Добавить" button come voiced by Google Translate (the Worker has no edge-tts).
+# Safety net for audio: new clips from the "Добавить" button are already voiced by the Worker with Antonio (Edge).
 # This re-voices every mp3 added by a push with edge-tts pt-BR-AntonioNeural, like the rest of the library.
 # It also voices clips that cards or phrases need but that do not exist yet (for example, cards added by hand).
 name: Edge voice for new audio
