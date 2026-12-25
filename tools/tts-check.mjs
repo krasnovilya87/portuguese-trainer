@@ -5,7 +5,7 @@ const connect = (url, headers) => new Promise((res, rej) => {
   ws.binaryType = 'arraybuffer';
   const api = {
     send: s => ws.send(s), close: () => ws.close(),
-    addEventListener: (ev, fn) => ws.on(ev, ev === 'message' ? (data, isBinary) => fn({ data: isBinary ? data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength) : data.toString() }) : fn),
+    addEventListener: (ev, fn) => ws.on(ev, ev === 'message' ? (data, isBinary) => fn({ data: isBinary ? (data instanceof ArrayBuffer ? data : data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength)) : data.toString() }) : fn),
   };
   ws.on('open', () => res(api));
   ws.on('unexpected-response', (req, r) => rej(new Error('http ' + r.statusCode)));
