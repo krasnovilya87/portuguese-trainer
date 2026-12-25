@@ -1,0 +1,18 @@
+name: TTS check (temporary)
+on:
+  push:
+    branches: [tts-check]
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: '22' }
+      - run: npm i --no-save ws@8
+      - name: Python edge-tts (reference)
+        run: pip install -q edge-tts && edge-tts --voice pt-BR-AntonioNeural --text "Com gás ou sem gás?" --write-media /tmp/ref.mp3 && ls -l /tmp/ref.mp3
+      - name: JS port
+        run: node tools/tts-check.mjs
