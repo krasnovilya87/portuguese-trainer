@@ -5,11 +5,11 @@
 
 1. просит Gemini сделать карточку и/или фразу и выбрать набор или тему;
 2. если такой португальский текст уже озвучен в библиотеке `audio/`, берёт готовый mp3;
-   иначе озвучивает тем же голосом Google Translate, что и скрипты `make_*_audio.py` (gTTS);
+   иначе озвучивает голосом Antonio (pt-BR-AntonioNeural, Microsoft Edge), как и вся библиотека;
 3. одним коммитом дописывает всё в `decks.json`, `phrases.json`, `conj.json`, `pics.json`,
    `translit.json` и `audio/`. GitHub Pages обновляет сайт сам через пару минут.
 
-Если Google не отдал озвучку, сайт прочитает слово встроенным голосом браузера.
+Если озвучка не получилась даже после повторов, mp3 не добавляется: GitHub Action «Edge voice for new audio» озвучит недостающий файл. Голос Google и голос браузера сайт не использует.
 
 Сразу после коммита GitHub Action `.github/workflows/edge-voice.yml` переозвучивает новые mp3
 голосом edge-tts pt-BR-AntonioNeural, как и всю библиотеку (`make_edge_audio.py`).

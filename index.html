@@ -466,7 +466,7 @@
     <button class="menu-btn" id="goTest" data-ico="🧠">Тест</button>
     <button class="menu-btn" id="goAdd" data-ico="➕">Добавить</button>
     <button class="menu-btn hidden" id="goSync" data-ico="☁️">Включить синхронизацию</button>
-    <div class="ver">версия 2026-12-25a</div>
+    <div class="ver">версия 2026-12-25b</div>
   </div>
 
   <!-- Добавить: ИИ делает карточку и/или фразу из любого текста -->
@@ -895,33 +895,52 @@ $('speed').onclick = () => {
 };
 showSpeed();
 
+let playN = 0;   // номер последнего нажатия: озвучка, которая пришла позже, не перебивает новую
 function stopClip() {
+  playN++;
   if (curAudio) { curAudio.pause(); curAudio = null; }
-  if (window.speechSynthesis) speechSynthesis.cancel();
 }
 
-// Запасной вариант: встроенный голос браузера pt-BR (для новых карточек, пока mp3 нет)
-function speakText(text) {
-  if (!text || !window.speechSynthesis) return;
-  speechSynthesis.cancel();
-  const u = new SpeechSynthesisUtterance(text);
-  u.lang = 'pt-BR';
-  u.rate = speed();
-  const v = speechSynthesis.getVoices().find(x => x.lang === 'pt-BR') ||
-            speechSynthesis.getVoices().find(x => /^pt/i.test(x.lang));
-  if (v) u.voice = v;
-  speechSynthesis.speak(u);
+// Озвучка только голосом Antonio. Если mp3 ещё нет (новая карточка, реплика диалога), Worker
+// озвучивает текст через Microsoft Edge. При сбое повторяем запрос; голос браузера не используем:
+// лучше тишина, чем чужой голос.
+const TTS_API = ADD_API.replace(/\/add$/, '/tts');
+const voiceCache = new Map();   // текст → адрес mp3 в памяти страницы
+const sleepMs = ms => new Promise(r => setTimeout(r, ms));
+function workerVoiceUrl(text) {
+  const pin = store.get('pt-add-pin', '');
+  if (!text || !pin) return Promise.resolve(null);
+  if (!voiceCache.has(text)) {
+    const job = (async () => {
+      for (const pause of [0, 1000, 2500, 5000]) {
+        if (pause) await sleepMs(pause);
+        try {
+          const r = await fetch(TTS_API, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ pin, text }) });
+          if (r.status === 401 || r.status === 400) return null;   // неверный PIN или пустой текст: повтор не поможет
+          if (r.ok) { const b = await r.blob(); if (b && b.size > 500) return URL.createObjectURL(b); }
+        } catch (e) {}
+      }
+      return null;
+    })().then(u => { if (!u) voiceCache.delete(text); return u; });
+    voiceCache.set(text, job);
+  }
+  return voiceCache.get(text);
 }
 
-// src — файл mp3; text — что прочитать голосом браузера, если файла нет
+// src — файл mp3 из библиотеки; text — что озвучить через Worker, если файла нет или он не открылся
 function playClip(src, text) {
   stopClip();
-  if (!src) { speakText(text); return; }
-  const a = new Audio(src);
-  a.playbackRate = speed();
-  curAudio = a;
-  a.onerror = () => { if (curAudio === a) { curAudio = null; speakText(text); } };
-  a.play().catch(() => {});
+  const n = playN;
+  const play = (url, fallback) => {
+    if (!url || n !== playN) return;
+    const a = new Audio(url);
+    a.playbackRate = speed();
+    curAudio = a;
+    a.onerror = () => { if (curAudio === a) { curAudio = null; if (fallback) workerVoiceUrl(text).then(u => play(u, false)); } };
+    a.play().catch(() => {});
+  };
+  if (src) play(src, true);
+  else workerVoiceUrl(text).then(u => play(u, false));
 }
 
 // Текст для озвучки: слово, пример (из <i>…</i>) или спряжение
@@ -1892,33 +1911,8 @@ function openPhraseTopic(ti, screen) {
 // Этап 2: повтор сохранённого диалога: звучит реплика ИИ, ты отвечаешь своей фразой вслух.
 // Этап 3: то же без текста на экране.
 const DLG_API = ADD_API.replace(/\/add$/, '/dialog');
-const TTS_API = ADD_API.replace(/\/add$/, '/tts');
-
-// Реплики диалога читает Antonio (тот же голос, что у карточек): Worker озвучивает фразу через
-// Microsoft Edge и запоминает mp3. Если озвучка недоступна, читает голос браузера.
-const dlgVoice = new Map();   // текст → адрес mp3 в памяти страницы
-function dlgVoiceUrl(text) {
-  const pin = store.get('pt-add-pin', '');
-  if (!text || !pin) return Promise.resolve(null);
-  if (!dlgVoice.has(text)) {
-    dlgVoice.set(text, fetch(TTS_API, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ pin, text }) })
-      .then(r => (r.ok ? r.blob() : null))
-      .then(b => (b && b.size > 500 ? URL.createObjectURL(b) : null))
-      .catch(() => null)
-      .then(u => { if (!u) dlgVoice.delete(text); return u; }));
-  }
-  return dlgVoice.get(text);
-}
-let dlgSayN = 0;
-async function dlgSay(text) {
-  if (!text) return;
-  const n = ++dlgSayN;
-  stopClip();
-  if (window.speechSynthesis) speechSynthesis.cancel();
-  const url = await dlgVoiceUrl(text);
-  if (n !== dlgSayN) return;           // за это время нажали другую реплику
-  playClip(url, text);                 // без mp3 playClip сам включит голос браузера
-}
+// Реплики диалога читает Antonio: Worker озвучивает фразу через Microsoft Edge и запоминает mp3
+const dlgSay = text => { if (text) playClip(null, text); };
 const dlgTl = l => (l && l.tl ? `<div class="ph-tl">${esc(l.tl)}</div>` : '');
 
 // У реплик, сохранённых до появления транскрипции, её нет: один раз дозапрашиваем у Worker
@@ -2049,7 +2043,6 @@ function dlgStop() {
   dlgDraft = null;
   dlgEditIdx = -1;
   stopClip();
-  if (window.speechSynthesis) speechSynthesis.cancel();
 }
 
 const dlgRole = sc => (sc.role ? sc.role.charAt(0).toUpperCase() + sc.role.slice(1) : 'Собеседник');
@@ -2360,7 +2353,6 @@ async function dlgMic() {
     return;
   }
   stopClip();
-  if (window.speechSynthesis) speechSynthesis.cancel();
   let stream;
   try { stream = await navigator.mediaDevices.getUserMedia({ audio: true }); }
   catch (e) { $('dlgRes').innerHTML = '<div class="res err">Нет доступа к микрофону. Разреши его в настройках браузера.</div>'; return; }
