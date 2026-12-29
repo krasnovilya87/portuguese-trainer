@@ -502,7 +502,7 @@
     <button class="menu-btn" id="goTest" data-ico="🧠">Тест</button>
     <button class="menu-btn" id="goAdd" data-ico="➕">Добавить</button>
     <button class="menu-btn hidden" id="goSync" data-ico="☁️">Включить синхронизацию</button>
-    <div class="ver">версия 2026-12-29j</div>
+    <div class="ver">версия 2026-12-29k</div>
   </div>
 
   <!-- Режим «Игра» внутри темы: Word Rush по словам, которые учишь -->
@@ -3234,8 +3234,9 @@ function diveStart() {
     glow.addColorStop(0, 'rgba(190,250,255,.55)'); glow.addColorStop(1, 'rgba(190,250,255,0)');
     s.grad = { sea, floor, glow };
   }
-  for (let i = 0; i < 26; i++) s.decor.push(diveDecorItem(diveRand(0, DIVE_ZMAX + 2)));
-  for (let i = 0; i < 7; i++) s.fish.push(diveFishItem(diveRand(0.6, DIVE_ZMAX)));
+  for (let i = 0; i < 48; i++) s.decor.push(diveDecorItem(diveRand(0, DIVE_ZMAX + 2)));
+  for (let i = 0; i < 9; i++) s.fish.push(diveFishItem(diveRand(0.6, DIVE_ZMAX)));
+  for (let i = 0; i < 3; i++) s.fish.push(diveJellyItem(diveRand(1.5, DIVE_ZMAX)));
   for (let i = 0; i < 46; i++) s.motes.push(diveMote(diveRand(0, DIVE_ZMAX)));
   diveNewTask();
   diveHud();
@@ -3255,30 +3256,43 @@ function diveP(X, Y, z) {
   return { x: s.cx + X * s.kx * k, y: s.vy + (s.cy0 - s.vy) * k + Y * s.ky * k, k };
 }
 
-const CORAL_COLORS = ['#ff7f7f', '#ff9f68', '#f78fb3', '#c792ea', '#ffd166'];
+const CORAL_COLORS = ['#ff6f7d', '#ff9f68', '#f78fb3', '#c792ea', '#ffd166', '#ff7ab8'];
+// Риф по бокам: большие ветвистые кораллы, кораллы-мозговики, трубчатые губки, актинии,
+// длинные водоросли, морские звёзды, ракушки и камни. В середине только мелочь на дне,
+// чтобы ничего не закрывало слова.
 function diveDecorItem(z) {
   const side = Math.random() < 0.5 ? -1 : 1, t = Math.random();
-  const X = side * diveRand(0.95, 2.6);   // кораллы по бокам, чтобы не закрывать слова
-  const it = { X, z, ph: Math.random() * 6 };
-  if (t < 0.32) Object.assign(it, { k: 'weed', h: diveRand(0.5, 1.1), c: Math.random() < 0.5 ? '#2fae6b' : '#5ccf86' });
-  else if (t < 0.64) Object.assign(it, { k: 'coral', c: CORAL_COLORS[Math.floor(Math.random() * CORAL_COLORS.length)], segs: diveCoral(diveRand(0.45, 0.8)) });
-  else if (t < 0.84) Object.assign(it, { k: 'fan', r: diveRand(0.25, 0.45), c: ['#ffb26b', '#ff8fa3', '#9fd8ff'][Math.floor(Math.random() * 3)] });
-  else Object.assign(it, { k: 'rock', r: diveRand(0.15, 0.3) });
+  const it = { z, ph: Math.random() * 6 };
+  const outer = () => side * diveRand(1.15, 2.7), inner = () => side * diveRand(0.85, 1.6);
+  if (t < 0.2) Object.assign(it, { k: 'coral', X: outer(), c: CORAL_COLORS[Math.floor(Math.random() * CORAL_COLORS.length)], segs: diveCoral(diveRand(0.9, 1.5), 4) });
+  else if (t < 0.32) Object.assign(it, { k: 'brain', X: outer(), r: diveRand(0.3, 0.55), c: ['#e88aa8', '#9fd36f', '#f2b36b', '#b99ae8'][Math.floor(Math.random() * 4)] });
+  else if (t < 0.42) Object.assign(it, { k: 'tube', X: outer(), n: 3 + Math.floor(Math.random() * 3), h: diveRand(0.4, 0.8), c: ['#b06bd6', '#ff8a5b', '#f25f8b'][Math.floor(Math.random() * 3)] });
+  else if (t < 0.52) Object.assign(it, { k: 'anem', X: inner(), r: diveRand(0.18, 0.3), c: ['#ff8fb1', '#ffb36b', '#9be3ff'][Math.floor(Math.random() * 3)] });
+  else if (t < 0.62) Object.assign(it, { k: 'kelp', X: side * diveRand(1.5, 2.8), h: diveRand(1.6, 2.6), c: Math.random() < 0.5 ? '#2f9e5f' : '#4fbf78' });
+  else if (t < 0.7) Object.assign(it, { k: 'fan', X: outer(), r: diveRand(0.35, 0.6), c: ['#ffb26b', '#ff8fa3', '#9fd8ff', '#c792ea'][Math.floor(Math.random() * 4)] });
+  else if (t < 0.84) Object.assign(it, { k: 'star', X: diveRand(-1.8, 1.8), r: diveRand(0.13, 0.22), rot: Math.random() * 6, c: ['#ff7043', '#ff4f6d', '#ffb300', '#a16ee8'][Math.floor(Math.random() * 4)] });
+  else if (t < 0.92) Object.assign(it, { k: 'shell', X: diveRand(-1.6, 1.6), r: diveRand(0.06, 0.1), c: ['#ffe4cf', '#ffd1dc', '#f6e7b0'][Math.floor(Math.random() * 3)] });
+  else Object.assign(it, { k: 'rock', X: inner(), r: diveRand(0.18, 0.35) });
   return it;
 }
-function diveCoral(len) {
+function diveCoral(len, depth = 3) {
   const segs = [];
   (function grow(x, y, a, l, d) {
     const x2 = x + Math.cos(a) * l, y2 = y + Math.sin(a) * l;
-    segs.push([x, y, x2, y2, Math.max(0.025, 0.08 - d * 0.018)]);
-    if (d < 3) { grow(x2, y2, a - diveRand(0.25, 0.6), l * 0.72, d + 1); grow(x2, y2, a + diveRand(0.25, 0.6), l * 0.72, d + 1); }
-  })(0, 0, -Math.PI / 2, len * 0.45, 0);
+    segs.push([x, y, x2, y2, Math.max(0.03, 0.11 - d * 0.02), d]);
+    if (d < depth) { grow(x2, y2, a - diveRand(0.25, 0.6), l * 0.72, d + 1); grow(x2, y2, a + diveRand(0.25, 0.6), l * 0.72, d + 1); }
+  })(0, 0, -Math.PI / 2 + diveRand(-0.15, 0.15), len * 0.4, 0);
   return segs;
 }
 const FISH_COLORS = [['#ff9f43', '#ffd29b'], ['#ffd93d', '#fff1a8'], ['#6c8cff', '#b6c6ff'], ['#ff6b9a', '#ffc0d3'], ['#2ed1b3', '#a6f3e4']];
 function diveFishItem(z) {
   const dir = Math.random() < 0.5 ? -1 : 1;
   return { X: diveRand(-2.4, 2.4), Y: diveRand(-1.3, 1.2), z, v: dir * diveRand(0.15, 0.4), sz: diveRand(0.07, 0.13), ph: Math.random() * 6, c: FISH_COLORS[Math.floor(Math.random() * FISH_COLORS.length)] };
+}
+const JELLY_COLORS = ['rgba(255,170,220,.85)', 'rgba(190,160,255,.85)', 'rgba(150,230,255,.85)'];
+function diveJellyItem(z) {
+  const side = Math.random() < 0.5 ? -1 : 1;
+  return { k: 'jelly', X: side * diveRand(1.1, 2.2), Y: diveRand(-1.2, 0.4), z, v: diveRand(-0.05, 0.05), sz: diveRand(0.22, 0.36), ph: Math.random() * 6, c: JELLY_COLORS[Math.floor(Math.random() * JELLY_COLORS.length)] };
 }
 function diveMote(z) { return { X: diveRand(-2.5, 2.5), Y: diveRand(-1.8, 1.6), z }; }
 
@@ -3480,7 +3494,7 @@ function diveStep(now) {
   s.ripple = (s.ripple + v * dt) % 0.8;
   for (const d of s.decor) { d.z -= v * dt; if (d.z < -0.6) Object.assign(d, diveDecorItem(DIVE_ZMAX + diveRand(0.5, 2.5))); }
   for (const m of s.motes) { m.z -= v * dt * 1.15; if (m.z < -0.5) Object.assign(m, diveMote(DIVE_ZMAX + diveRand(0, 1))); }
-  for (const f of s.fish) { f.X += f.v * dt; f.z -= v * dt * 0.35; if (f.z < 1.2 || Math.abs(f.X) > 3) Object.assign(f, diveFishItem(DIVE_ZMAX + diveRand(0, 1))); }
+  for (const f of s.fish) { f.X += f.v * dt; f.z -= v * dt * 0.35; if (f.z < 1.2 || Math.abs(f.X) > 3) Object.assign(f, f.k === 'jelly' ? diveJellyItem(DIVE_ZMAX + diveRand(0, 1)) : diveFishItem(DIVE_ZMAX + diveRand(0, 1))); }
   // пузырьки за винтом
   if (Math.random() < dt * 14) s.trail.push({ X: sub.X + diveRand(-0.03, 0.03), Y: sub.Y + diveRand(-0.03, 0.05), z: 0.05, r: diveRand(1.5, 3) });
   for (const b of s.trail) { b.z -= dt * 0.9; b.Y -= dt * 0.25; }
@@ -3545,7 +3559,7 @@ function diveDraw() {
   items.sort((a, b) => b[0] - a[0]);
   for (const [, kind, o] of items) {
     if (kind === 0) diveDrawDecor(c, o, now);
-    else if (kind === 1) diveDrawFish(c, o, now);
+    else if (kind === 1) (o.k === 'jelly' ? diveDrawJelly : diveDrawFish)(c, o, now);
     else diveDrawWord(c, o, now);
   }
   // планктон: точки летят навстречу, дают ощущение скорости
@@ -3601,29 +3615,101 @@ function diveDrawWord(c, w, now) {
 
 function diveDrawDecor(c, d, now) {
   const s = dive, p = diveP(d.X, DIVE_FLOOR, d.z), k = p.k, u = s.ky * k;   // u — пикселей на единицу мира
-  if (p.y > s.H + 80 || p.x < -150 || p.x > s.W + 150) return;
-  c.globalAlpha = diveFog(k) * Math.max(0, Math.min(1, (d.z + 0.2) / 0.8));   // близкие кораллы плавно исчезают
-  if (d.k === 'weed') {
-    c.strokeStyle = d.c; c.lineWidth = Math.max(1, 0.07 * u); c.lineCap = 'round';
-    for (let j = -1; j <= 1; j += 2) {
-      const sw = Math.sin(now * 1.3 + d.ph + j) * 0.12 * u;
-      c.beginPath(); c.moveTo(p.x + j * 0.05 * u, p.y);
-      c.quadraticCurveTo(p.x + j * 0.05 * u + sw, p.y - d.h * 0.5 * u, p.x + j * 0.08 * u + sw * 1.6, p.y - d.h * (j > 0 ? 1 : 0.8) * u); c.stroke();
+  if (p.y > s.H + 160 || p.x < -260 || p.x > s.W + 260) return;
+  c.globalAlpha = diveFog(k) * Math.max(0, Math.min(1, (d.z + 0.2) / 0.8));   // вдали тонет в синеве, близкое плавно исчезает
+  if (c.globalAlpha <= 0.01) { c.globalAlpha = 1; return; }
+  const x = p.x, y = p.y;
+  if (d.k === 'kelp') {
+    c.strokeStyle = d.c; c.lineWidth = Math.max(1.5, 0.1 * u); c.lineCap = 'round';
+    for (let j = -1; j <= 1; j++) {
+      const sw = Math.sin(now * 1.1 + d.ph + j) * 0.18 * u, h = d.h * (1 - Math.abs(j) * 0.2) * u;
+      c.beginPath(); c.moveTo(x + j * 0.08 * u, y);
+      c.bezierCurveTo(x + j * 0.08 * u + sw, y - h * 0.35, x + j * 0.1 * u - sw, y - h * 0.7, x + j * 0.12 * u + sw * 1.4, y - h); c.stroke();
     }
   } else if (d.k === 'coral') {
     c.strokeStyle = d.c; c.lineCap = 'round';
-    for (const [x1, y1, x2, y2, lw] of d.segs) { c.lineWidth = Math.max(1, lw * u); c.beginPath(); c.moveTo(p.x + x1 * u, p.y + y1 * u); c.lineTo(p.x + x2 * u, p.y + y2 * u); c.stroke(); }
+    for (const [x1, y1, x2, y2, lw] of d.segs) { c.lineWidth = Math.max(1, lw * u); c.beginPath(); c.moveTo(x + x1 * u, y + y1 * u); c.lineTo(x + x2 * u, y + y2 * u); c.stroke(); }
+    c.fillStyle = 'rgba(255,255,255,.55)';   // светлые кончики веток
+    for (const [, , x2, y2, lw, dd] of d.segs) if (dd === 4) { c.beginPath(); c.arc(x + x2 * u, y + y2 * u, Math.max(0.8, lw * u * 0.6), 0, Math.PI * 2); c.fill(); }
+  } else if (d.k === 'brain') {
+    const r = d.r * u;
+    c.fillStyle = d.c; c.beginPath();
+    if (c.ellipse) c.ellipse(x, y, r * 1.2, r, 0, Math.PI, 0); else c.arc(x, y, r, Math.PI, 0);
+    c.closePath(); c.fill();
+    c.strokeStyle = 'rgba(0,0,0,.18)'; c.lineWidth = Math.max(1, r * 0.06);
+    for (let i = 1; i <= 3; i++) {
+      c.beginPath();
+      for (let a = 0; a <= 16; a++) { const t = a / 16, ax = x - r * 1.1 * (1 - i * 0.18) + t * 2.2 * r * (1 - i * 0.18); const ay = y - r * (0.25 + i * 0.22) + Math.sin(t * 14 + i) * r * 0.06; a ? c.lineTo(ax, ay) : c.moveTo(ax, ay); }
+      c.stroke();
+    }
+    c.fillStyle = 'rgba(255,255,255,.18)'; c.beginPath();
+    if (c.ellipse) c.ellipse(x - r * 0.35, y - r * 0.7, r * 0.35, r * 0.15, -0.3, 0, Math.PI * 2); else c.arc(x - r * 0.35, y - r * 0.7, r * 0.2, 0, Math.PI * 2);
+    c.fill();
+  } else if (d.k === 'tube') {
+    const w = 0.09 * u;
+    for (let i = 0; i < d.n; i++) {
+      const tx = x + (i - (d.n - 1) / 2) * w * 1.15, th = d.h * u * (0.6 + ((i * 37) % 10) / 25);
+      c.fillStyle = d.c; shootRound(c, tx - w / 2, y - th, w, th, w / 2); c.fill();
+      c.fillStyle = 'rgba(40,0,40,.45)'; c.beginPath();
+      if (c.ellipse) c.ellipse(tx, y - th + w * 0.25, w * 0.32, w * 0.16, 0, 0, Math.PI * 2); else c.arc(tx, y - th + w * 0.25, w * 0.25, 0, Math.PI * 2);
+      c.fill();
+    }
+  } else if (d.k === 'anem') {
+    const r = d.r * u;
+    c.strokeStyle = d.c; c.lineCap = 'round'; c.lineWidth = Math.max(1, r * 0.13);
+    for (let i = 0; i < 9; i++) {
+      const a = -Math.PI + (i + 0.5) * Math.PI / 9, sw = Math.sin(now * 2 + d.ph + i) * r * 0.25;
+      c.beginPath(); c.moveTo(x, y - r * 0.3);
+      c.quadraticCurveTo(x + Math.cos(a) * r * 0.6 + sw, y - r * 0.3 + Math.sin(a) * r * 0.8, x + Math.cos(a) * r + sw * 1.4, y - r * 0.3 + Math.sin(a) * r * 1.3); c.stroke();
+    }
+    c.fillStyle = '#7a3b6b'; c.beginPath(); if (c.ellipse) c.ellipse(x, y - r * 0.15, r * 0.45, r * 0.25, 0, 0, Math.PI * 2); else c.arc(x, y - r * 0.15, r * 0.35, 0, Math.PI * 2); c.fill();
   } else if (d.k === 'fan') {
     const r = d.r * u;
-    c.fillStyle = d.c; c.beginPath(); c.moveTo(p.x, p.y); c.arc(p.x, p.y, r, Math.PI * 1.1, Math.PI * 1.9); c.closePath(); c.fill();
-    c.strokeStyle = 'rgba(255,255,255,.35)'; c.lineWidth = 1;
-    for (let a = 1.18; a < 1.9; a += 0.18) { c.beginPath(); c.moveTo(p.x, p.y); c.lineTo(p.x + Math.cos(a * Math.PI) * r, p.y + Math.sin(a * Math.PI) * r); c.stroke(); }
+    c.fillStyle = d.c; c.beginPath(); c.moveTo(x, y); c.arc(x, y, r, Math.PI * 1.1, Math.PI * 1.9); c.closePath(); c.fill();
+    c.strokeStyle = 'rgba(255,255,255,.4)'; c.lineWidth = Math.max(1, r * 0.03);
+    for (let a = 1.18; a < 1.9; a += 0.12) { c.beginPath(); c.moveTo(x, y); c.lineTo(x + Math.cos(a * Math.PI) * r, y + Math.sin(a * Math.PI) * r); c.stroke(); }
+  } else if (d.k === 'star') {
+    // морская звезда лежит на песке: сплюснута по перспективе
+    const r = d.r * u;
+    c.save(); c.translate(x, y); c.scale(1, 0.55); c.rotate(d.rot);
+    c.fillStyle = d.c; c.beginPath();
+    for (let i = 0; i < 10; i++) { const a = i * Math.PI / 5 - Math.PI / 2, rr = i % 2 ? r * 0.42 : r; i ? c.lineTo(Math.cos(a) * rr, Math.sin(a) * rr) : c.moveTo(Math.cos(a) * rr, Math.sin(a) * rr); }
+    c.closePath(); c.fill();
+    c.fillStyle = 'rgba(255,255,255,.55)';
+    for (let i = 0; i < 5; i++) { const a = i * Math.PI * 2 / 5 - Math.PI / 2; c.beginPath(); c.arc(Math.cos(a) * r * 0.45, Math.sin(a) * r * 0.45, Math.max(0.6, r * 0.07), 0, Math.PI * 2); c.fill(); }
+    c.restore();
+  } else if (d.k === 'shell') {
+    const r = d.r * u;
+    c.fillStyle = d.c; c.beginPath(); c.moveTo(x, y); c.arc(x, y, r, Math.PI * 1.05, Math.PI * 1.95); c.closePath(); c.fill();
+    c.strokeStyle = 'rgba(160,100,80,.45)'; c.lineWidth = 1;
+    for (let a = 1.15; a < 1.9; a += 0.15) { c.beginPath(); c.moveTo(x, y); c.lineTo(x + Math.cos(a * Math.PI) * r, y + Math.sin(a * Math.PI) * r); c.stroke(); }
   } else {
     const r = d.r * u;
-    c.fillStyle = '#7d8aa0'; c.beginPath();
-    if (c.ellipse) c.ellipse(p.x, p.y, r * 1.3, r * 0.8, 0, Math.PI, 0); else c.arc(p.x, p.y, r, Math.PI, 0);
+    c.fillStyle = '#6f7d94'; c.beginPath();
+    if (c.ellipse) c.ellipse(x, y, r * 1.3, r * 0.8, 0, Math.PI, 0); else c.arc(x, y, r, Math.PI, 0);
     c.closePath(); c.fill();
+    c.fillStyle = 'rgba(80,160,90,.6)'; c.beginPath();
+    if (c.ellipse) c.ellipse(x - r * 0.2, y - r * 0.65, r * 0.7, r * 0.2, 0, Math.PI, 0); else c.arc(x, y - r * 0.6, r * 0.4, Math.PI, 0);
+    c.fill();
   }
+  c.globalAlpha = 1;
+}
+
+// Медуза: полупрозрачный купол и щупальца, медленно пульсирует
+function diveDrawJelly(c, f, now) {
+  const s = dive, p = diveP(f.X, f.Y + Math.sin(now * 0.8 + f.ph) * 0.06, f.z), u = s.ky * p.k * f.sz;
+  if (p.x < -60 || p.x > s.W + 60) return;
+  const pulse = 1 + Math.sin(now * 2.2 + f.ph) * 0.12;
+  c.globalAlpha = Math.max(0.15, diveFog(p.k)) * 0.75;
+  c.strokeStyle = f.c; c.lineWidth = Math.max(1, u * 0.05);
+  for (let i = -2; i <= 2; i++) {
+    c.beginPath(); c.moveTo(p.x + i * u * 0.18, p.y);
+    c.quadraticCurveTo(p.x + i * u * 0.2 + Math.sin(now * 2 + i) * u * 0.15, p.y + u * 0.6, p.x + i * u * 0.16, p.y + u * 1.2); c.stroke();
+  }
+  c.fillStyle = f.c; c.beginPath();
+  if (c.ellipse) c.ellipse(p.x, p.y, u * 0.5 * pulse, u * 0.38 / pulse, 0, Math.PI, 0); else c.arc(p.x, p.y, u * 0.45, Math.PI, 0);
+  c.closePath(); c.fill();
+  c.fillStyle = 'rgba(255,255,255,.45)'; c.beginPath(); c.arc(p.x - u * 0.15, p.y - u * 0.18, u * 0.1, 0, Math.PI * 2); c.fill();
   c.globalAlpha = 1;
 }
 
