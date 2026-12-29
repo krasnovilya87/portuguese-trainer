@@ -211,6 +211,29 @@
   .dlg-line .dlg-tools { margin-top: 4px; }
   .dlg-line .ph-tl, .dlg-card .ph-tl { margin-top: 1px; }
   .dlg-who { color: var(--muted); font-size: 12.5px; font-weight: 600; margin-bottom: 2px; }
+  .games-grid { grid-template-columns: 1fr; }
+  .game-tile .cnt { white-space: normal; }
+  .rush { display: flex; flex-direction: column; gap: 12px; padding-bottom: 12px; }
+  .rush-hud { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 17px; }
+  .rush-combo { color: var(--muted); font-weight: 650; }
+  .rush-combo.on { color: #e0742a; }
+  .rush-bar { height: 8px; border-radius: 6px; background: rgba(127,127,127,.2); overflow: hidden; }
+  .rush-bar > i { display: block; height: 100%; width: 100%; background: var(--accent); border-radius: 6px; }
+  .rush-card { background: var(--surface); border: 1px solid var(--line); border-radius: 22px; padding: 22px 16px; box-shadow: var(--shadow); text-align: center; display: flex; flex-direction: column; gap: 8px; }
+  .rush-card.late { border-color: #e0574f; }
+  .rush-word { font-size: 30px; font-weight: 700; line-height: 1.2; }
+  .rush-big { font-size: 24px; font-weight: 700; }
+  .rush-intro { gap: 12px; }
+  .rush-opts { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .rush-opt { min-height: 64px; padding: 10px; font-size: 16px; line-height: 1.3; border-radius: 16px; }
+  .rush-opt.good { background: #3aa76d; color: #fff; border-color: #3aa76d; }
+  .rush-opt.bad { background: #e0574f; color: #fff; border-color: #e0574f; }
+  .rush-stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+  .rush-stats div { display: flex; flex-direction: column; }
+  .rush-stats b { font-size: 26px; }
+  .rush-stats span { color: var(--muted); font-size: 13px; }
+  .rush-missed { text-align: left; display: flex; flex-direction: column; gap: 4px; }
+  .rush-miss { font-size: 15px; }
   .scn-list { display: flex; flex-direction: column; gap: 10px; }
   .scn-row { display: flex; gap: 8px; align-items: stretch; }
   .scn { flex: 1; text-align: left; display: flex; flex-direction: column; gap: 2px; padding: 12px 14px; }
@@ -464,12 +487,17 @@
     <button class="menu-btn" id="goTopics" data-ico="🃏">Слова</button>
     <button class="menu-btn" id="goPhrases" data-ico="💬">Фразы по темам</button>
     <button class="menu-btn" id="goDialog" data-ico="🗣️">Диалог</button>
+    <button class="menu-btn" id="goGames" data-ico="🎮">Игры</button>
     <button class="menu-btn" id="goFav" data-ico="⭐">Избранное</button>
     <button class="menu-btn" id="goTest" data-ico="🧠">Тест</button>
     <button class="menu-btn" id="goAdd" data-ico="➕">Добавить</button>
     <button class="menu-btn hidden" id="goSync" data-ico="☁️">Включить синхронизацию</button>
-    <div class="ver">версия 2026-12-29a</div>
+    <div class="ver">версия 2026-12-29b</div>
   </div>
+
+  <!-- Игры -->
+  <div id="vGames" class="view scroll"><div id="gamesBody" class="grid games-grid"></div></div>
+  <div id="vRush" class="view scroll"><div id="rushBody" class="rush"></div></div>
 
   <!-- Добавить: ИИ делает карточку и/или фразу из любого текста -->
   <div id="vAdd" class="view scroll">
@@ -585,7 +613,7 @@
 <script>
 const TOPIC_ICONS = ['🛍️', '☕', '🏨', '🚌', '👋', '🗺️'];
 const DECK_ICONS = { numbers: '🔢', verbs: '🏃', nouns: '📦', adjs: '🎨', phrases: '💬' };
-const VIEWS = { home: 'vHome', search: 'vSearch',topics: 'vTopics', cards: 'vCards', phrases: 'vPhrases', phraseTopic: 'vPhraseTopic', add: 'vAdd', rating: 'vRating', dialogs: 'vDialogs', scenes: 'vScenes', dialog: 'vDialog' };
+const VIEWS = { home: 'vHome', search: 'vSearch',topics: 'vTopics', cards: 'vCards', phrases: 'vPhrases', phraseTopic: 'vPhraseTopic', add: 'vAdd', rating: 'vRating', dialogs: 'vDialogs', scenes: 'vScenes', dialog: 'vDialog', games: 'vGames', rush: 'vRush' };
 // Адрес Cloudflare Worker для кнопки «Добавить» (см. worker/README.md). Пока пусто, кнопка подскажет, что делать.
 const ADD_API = 'https://portuguese-trainer-add.krasnovilya87.workers.dev/add';
 
@@ -979,6 +1007,8 @@ function titleOf(name) {
   if (name === 'search') return 'Поиск';
   if (name === 'fav') return 'Избранное';
   if (name === 'dialogs') return 'Диалог';
+  if (name === 'games') return 'Игры';
+  if (name === 'rush') return 'Word Rush';
   if (name === 'scenes') return SCENES[dlgTi] ? SCENES[dlgTi].topic : 'Диалог';
   if (name === 'dialog') { const sc = SCENES[dlgTi] && dlgScene(dlgTi, dlgSid); return sc ? sc.title : 'Диалог'; }
   return '';
@@ -989,6 +1019,7 @@ function show(name) {
   $(VIEWS[name]).classList.add('on');
   $('back').classList.toggle('hidden', name === 'home');
   if (name !== 'dialog') dlgStop();
+  if (name !== 'rush' && typeof rushStop === 'function') { rushStop(); rush = null; }
   if (name === 'dialogs') buildDialogMenu();
   if (name === 'scenes') renderScenes();
   if (name === 'home') showResume();
@@ -2489,6 +2520,155 @@ document.querySelectorAll('#dlgStages button').forEach(b => b.onclick = () => {
   renderDialog(true);
 });
 $('goDialog').onclick = () => { buildDialogMenu(); go('dialogs'); };
+// ===== Игры =====
+// Word Rush: португальское слово и четыре перевода, на ответ 3 секунды. Правильные ответы подряд
+// дают комбо (каждые 5 подряд — множитель очков +1), ошибка или «не успел» сбрасывают комбо и
+// отнимают жизнь. Жизней три. Рекорд хранится в store и синхронизируется между устройствами.
+const RUSH_TIME = 3000, RUSH_LIVES = 3;
+var rush = null;   // var: show() может обратиться к ней раньше, чем дойдёт эта строка
+
+function rushPool(src) {
+  const out = [];
+  TOPICS.forEach(t => {
+    const l = src === 'learned' ? new Set(store.get('pt-learned-' + t.id, [])) : null;
+    t.cards.forEach(c => { if (c.front && c.tr && (!l || l.has(keyOf(c)))) out.push({ ...c, _deck: t.id }); });
+  });
+  return out;
+}
+const rushShuffle = a => { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
+
+function buildGames() {
+  const best = store.get('pt-rush-best', 0);
+  $('gamesBody').innerHTML = `<button class="topic-tile game-tile" data-game="rush"><span class="ico">⚡</span><span class="nm">Word Rush</span>
+    <span class="cnt">Слово и 4 перевода, 3 секунды на ответ${best ? ` · рекорд ${best}` : ''}</span></button>`;
+}
+$('gamesBody').addEventListener('click', e => { if (e.target.closest('[data-game="rush"]')) { go('rush'); rushMenu(); } });
+
+function rushMenu() {
+  rushStop();
+  const learnedN = rushPool('learned').length;
+  const src = store.get('pt-rush-src', 'all') === 'learned' && learnedN >= 4 ? 'learned' : 'all';
+  const best = store.get('pt-rush-best', 0);
+  $('rushBody').innerHTML = `<div class="rush-card rush-intro">
+      <div class="rush-big">⚡ Word Rush</div>
+      <div class="dlg-ru">Появляется слово по-португальски. Выбери перевод за 3 секунды. Правильные ответы подряд дают комбо, ошибка его сбрасывает. После трёх ошибок игра заканчивается.</div>
+      <div class="row seg rush-src"><button data-rush="src" data-v="all" class="${src === 'all' ? 'active' : ''}">Все слова</button><button data-rush="src" data-v="learned" class="${src === 'learned' ? 'active' : ''}" ${learnedN >= 4 ? '' : 'disabled'}>Выученные (${learnedN})</button></div>
+      ${best ? `<div class="dlg-ru">Рекорд: <b>${best}</b></div>` : ''}
+      <button class="primary" data-rush="start">Начать</button>
+    </div>`;
+}
+
+function rushStart() {
+  const src = store.get('pt-rush-src', 'all') === 'learned' && rushPool('learned').length >= 4 ? 'learned' : 'all';
+  const pool = rushPool(src);
+  if (pool.length < 4) return;
+  rush = { pool, order: rushShuffle(pool.slice()), i: 0, score: 0, combo: 0, maxCombo: 0, lives: RUSH_LIVES, right: 0, missed: [], timer: null, locked: false, mute: store.get('pt-rush-mute', false) };
+  rushNext();
+}
+
+function rushStop() {
+  if (rush) { clearTimeout(rush.timer); rush.timer = null; }
+  stopClip();
+}
+
+// Четыре варианта: верный и три других перевода, лучше из того же набора, без повторов
+function rushOptions(c) {
+  const same = rush.pool.filter(x => x._deck === c._deck);
+  const src = same.length >= 8 ? same : rush.pool;
+  const opts = [c.tr], seen = new Set([normKey(c.tr)]);
+  for (const x of rushShuffle(src.slice())) {
+    if (opts.length === 4) break;
+    const k = normKey(x.tr);
+    if (!seen.has(k)) { seen.add(k); opts.push(x.tr); }
+  }
+  for (const x of rushShuffle(rush.pool.slice())) {
+    if (opts.length === 4) break;
+    const k = normKey(x.tr);
+    if (!seen.has(k)) { seen.add(k); opts.push(x.tr); }
+  }
+  return rushShuffle(opts);
+}
+
+function rushNext() {
+  if (!rush) return;
+  if (rush.i >= rush.order.length) { rush.order = rushShuffle(rush.pool.slice()); rush.i = 0; }
+  const c = rush.order[rush.i++];
+  rush.cur = c;
+  rush.opts = rushOptions(c);
+  rush.locked = false;
+  const mult = 1 + Math.floor(rush.combo / 5);
+  $('rushBody').innerHTML = `<div class="rush-hud">
+      <span>${'❤️'.repeat(rush.lives)}${'🤍'.repeat(RUSH_LIVES - rush.lives)}</span>
+      <span class="rush-combo ${rush.combo ? 'on' : ''}">${rush.combo ? `🔥 ${rush.combo}${mult > 1 ? ` · ×${mult}` : ''}` : 'Комбо 0'}</span>
+      <span><b>${rush.score}</b></span>
+      <button class="mini" data-rush="mute">${rush.mute ? '🔇' : '🔊'}</button>
+    </div>
+    <div class="rush-bar"><i id="rushBar"></i></div>
+    <div class="rush-card"><div class="rush-word">${esc(c.front)}</div><div class="ph-tl">${esc(translitOf(c))}</div></div>
+    <div class="rush-opts">${rush.opts.map((o, i) => `<button class="rush-opt" data-rush="ans" data-i="${i}">${esc(o)}</button>`).join('')}</div>`;
+  const bar = $('rushBar');
+  bar.style.transition = 'none'; bar.style.width = '100%';
+  requestAnimationFrame(() => requestAnimationFrame(() => { bar.style.transition = `width ${RUSH_TIME}ms linear`; bar.style.width = '0%'; }));
+  if (!rush.mute) playClip(clipFor(c, 'f'), c.front);
+  clearTimeout(rush.timer);
+  rush.timer = setTimeout(() => rushAnswer(-1), RUSH_TIME);
+}
+
+function rushAnswer(i) {
+  if (!rush || rush.locked) return;
+  rush.locked = true;
+  clearTimeout(rush.timer);
+  const c = rush.cur, good = rush.opts.indexOf(c.tr), ok = i === good;
+  const btns = document.querySelectorAll('.rush-opt');
+  btns.forEach((b, j) => { b.disabled = true; if (j === good) b.classList.add('good'); else if (j === i) b.classList.add('bad'); });
+  const bar = $('rushBar');
+  if (bar) { const w = getComputedStyle(bar).width; bar.style.transition = 'none'; bar.style.width = w; }
+  if (ok) {
+    rush.combo++; rush.right++;
+    rush.maxCombo = Math.max(rush.maxCombo, rush.combo);
+    rush.score += 10 * (1 + Math.floor((rush.combo - 1) / 5));
+  } else {
+    rush.combo = 0;
+    rush.lives--;
+    if (!rush.missed.some(m => m.front === c.front)) rush.missed.push(c);
+    if (i < 0) { const card = document.querySelector('.rush-card'); if (card) card.classList.add('late'); }
+  }
+  rush.timer = setTimeout(() => (rush.lives > 0 ? rushNext() : rushOver()), ok ? 450 : 1100);
+}
+
+function rushOver() {
+  rushStop();
+  const best = store.get('pt-rush-best', 0), record = rush.score > best;
+  if (record) store.set('pt-rush-best', rush.score);
+  $('rushBody').innerHTML = `<div class="rush-card rush-intro">
+      <div class="rush-big">${record ? '🏆 Новый рекорд!' : 'Игра окончена'}</div>
+      <div class="rush-stats"><div><b>${rush.score}</b><span>очков</span></div><div><b>${rush.right}</b><span>верно</span></div><div><b>${rush.maxCombo}</b><span>лучшее комбо</span></div></div>
+      ${record ? '' : `<div class="dlg-ru">Рекорд: <b>${best}</b></div>`}
+      ${rush.missed.length ? `<div class="rush-missed"><div class="dlg-who">Ошибки</div>${rush.missed.map(m => `<div class="rush-miss"><b>${esc(m.front)}</b> <button class="spk" data-rush="say" data-src="${esc(clipFor(m, 'f') || '')}" data-text="${esc(m.front)}">🔊</button> — ${esc(m.tr)}</div>`).join('')}</div>` : ''}
+      <button class="primary" data-rush="start">Ещё раз</button>
+      <button data-rush="menu">К выбору слов</button>
+    </div>`;
+}
+
+$('rushBody').addEventListener('click', e => {
+  const b = e.target.closest('[data-rush]');
+  if (!b || b.disabled) return;
+  const act = b.dataset.rush;
+  if (act === 'start') rushStart();
+  else if (act === 'menu') rushMenu();
+  else if (act === 'src') { store.set('pt-rush-src', b.dataset.v); rushMenu(); }
+  else if (act === 'ans') rushAnswer(+b.dataset.i);
+  else if (act === 'mute') { rush.mute = !rush.mute; store.set('pt-rush-mute', rush.mute); b.textContent = rush.mute ? '🔇' : '🔊'; if (rush.mute) stopClip(); }
+  else if (act === 'say') playClip(b.dataset.src || null, b.dataset.text);
+});
+// Клавиши 1–4 на компьютере
+document.addEventListener('keydown', e => {
+  if (stack[stack.length - 1] !== 'rush' || !rush || rush.locked || !/^[1-4]$/.test(e.key)) return;
+  rushAnswer(+e.key - 1);
+});
+$('goGames').onclick = () => { buildGames(); go('games'); };
+
+
 
 // ===== Добавить =====
 function showAddPin() { $('addPin').classList.toggle('hidden', !!store.get('pt-add-pin', '')); }
