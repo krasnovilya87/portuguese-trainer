@@ -237,7 +237,8 @@
   .shoot-time { color: var(--muted); font-variant-numeric: tabular-nums; }
   .shoot-task { text-align: center; font-size: 18px; }
   .shoot-task b { color: var(--accent); font-size: 21px; }
-  .shoot-ctl { display: grid; grid-template-columns: 1fr 2fr 1fr; gap: 10px; touch-action: manipulation; user-select: none; -webkit-user-select: none; }
+  .shoot-hint { text-align: center; font-size: 13px; }
+  .shoot-ctl { display: grid; grid-template-columns: 1fr; gap: 10px; touch-action: manipulation; user-select: none; -webkit-user-select: none; }
   .shoot-ctl button { min-height: 58px; font-size: 20px; border-radius: 16px; }
   .scn-list { display: flex; flex-direction: column; gap: 10px; }
   .scn-row { display: flex; gap: 8px; align-items: stretch; }
@@ -496,7 +497,7 @@
     <button class="menu-btn" id="goTest" data-ico="🧠">Тест</button>
     <button class="menu-btn" id="goAdd" data-ico="➕">Добавить</button>
     <button class="menu-btn hidden" id="goSync" data-ico="☁️">Включить синхронизацию</button>
-    <div class="ver">версия 2026-12-29c</div>
+    <div class="ver">версия 2026-12-29d</div>
   </div>
 
   <!-- Режим «Игра» внутри темы: Word Rush по словам, которые учишь -->
@@ -2568,7 +2569,7 @@ function rushMenu() {
     </div>
     <div class="rush-card rush-intro">
       <div class="rush-big">🎯 Word Shooter</div>
-      <div class="dlg-ru">Сверху падают слова по-португальски, внизу задание по-русски. Попади в нужное слово: тапни по нему или подъедь танком и нажми «Огонь». Раунд 75 секунд, три жизни.</div>
+      <div class="dlg-ru">Сверху падают слова по-португальски, внизу задание по-русски. Веди пальцем, танк едет следом, и стреляй кнопкой «Огонь» или тапом по слову. Раунд 75 секунд. За верное попадание очки и комбо, за ошибку минус 5 очков.</div>
       ${bestSh ? `<div class="dlg-ru">Рекорд в этой теме: <b>${bestSh}</b></div>` : ''}
       ${list.length ? '<button class="primary" data-shoot="start">Играть</button>' : ''}
     </div>`;
@@ -2670,14 +2671,15 @@ $('rushBody').addEventListener('click', e => {
   else if (act === 'mute') { rush.mute = !rush.mute; store.set('pt-rush-mute', rush.mute); b.textContent = rush.mute ? '🔇' : '🔊'; if (rush.mute) stopClip(); }
   else if (act === 'say') playClip(b.dataset.src || null, b.dataset.text);
 });
-// ===== Word Shooter (прототип) =====
+// ===== Word Shooter =====
 // Внизу едет танк, сверху падают португальские слова, под полем задание по-русски. Нужно попасть
-// в слово с этим переводом: тап по слову (танк наводит башню и стреляет) или кнопка «Огонь»
-// (выстрел вверх из того места, где стоит танк; двигать танк — кнопками ◀ ▶ или тапом по пустому полю).
-// Слова летят по своим дорожкам, поэтому не налезают друг на друга. Попал верно — очки и комбо
-// (×2 с 3 подряд, ×3 с 6, ×5 с 10), на секунду перевод и голос Antonio. Попал не туда или пропустил
-// нужное слово — минус жизнь и комбо с нуля. Жизней три, раунд 75 секунд. Слова — те же, что в Word Rush.
-const SHOOT_TIME = 75, SHOOT_LIVES = 3;
+// в слово с этим переводом. Танк едет за пальцем (палец на поле, ведёшь влево-вправо), кнопка «Огонь»
+// стреляет вверх; тап прямо по слову тоже стреляет в него. Слова падают в любом месте по ширине,
+// но новое слово не появляется над другим и не бывает быстрее того, что под ним, поэтому они не налезают.
+// Попал верно — очки и комбо (×2 с 3 подряд, ×3 с 6, ×5 с 10), на секунду перевод и голос Antonio.
+// Попал не туда или пропустил нужное — минус 5 очков (не ниже нуля) и комбо с нуля.
+// Жизней нет, раунд 75 секунд. Слова — те же, что в Word Rush.
+const SHOOT_TIME = 75, SHOOT_PENALTY = 5;
 var shoot = null;
 
 const shootMult = combo => (combo >= 10 ? 5 : combo >= 6 ? 3 : combo >= 3 ? 2 : 1);
@@ -2690,13 +2692,14 @@ function shootStart() {
   rushStop();
   const others = rushDistractors().filter(c => c.front);
   $('rushBody').innerHTML = `<div class="rush-hud shoot-hud">
-      <span id="shLives"></span><span id="shCombo" class="rush-combo"></span><span><b id="shScore">0</b></span>
+      <span id="shMiss"></span><span id="shCombo" class="rush-combo"></span><span><b id="shScore">0</b></span>
       <span id="shTime" class="shoot-time"></span>
       <button class="mini" data-shoot="mute">${store.get('pt-rush-mute', false) ? '🔇' : '🔊'}</button>
     </div>
     <canvas id="shootCv" class="shoot-cv"></canvas>
     <div class="shoot-task">Попади в слово: <b id="shTask"></b></div>
-    <div class="shoot-ctl"><button data-shoot="left" aria-label="Влево">◀</button><button class="primary" data-shoot="fire">🔥 Огонь</button><button data-shoot="right" aria-label="Вправо">▶</button></div>`;
+    <div class="shoot-ctl"><button class="primary" data-shoot="fire">🔥 Огонь</button></div>
+    <div class="dlg-ru shoot-hint">Веди пальцем по полю, танк едет следом. Можно тапнуть прямо по слову.</div>`;
   const cv = $('shootCv');
   const W = Math.max(280, Math.floor($('rushBody').clientWidth || 340));
   const H = Math.round(Math.max(300, Math.min(window.innerHeight * 0.55, 520)));
@@ -2704,11 +2707,10 @@ function shootStart() {
   cv.width = W * dpr; cv.height = H * dpr; cv.style.width = W + 'px'; cv.style.height = H + 'px';
   const ctx = cv.getContext('2d');
   if (ctx && ctx.setTransform) ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-  const lanes = W < 420 ? 3 : 4;
   shoot = {
-    pool, others, ctx, W, H, lanes, laneW: W / lanes, groundY: H - 46,
+    pool, others, ctx, W, H, groundY: H - 46, maxWords: W < 420 ? 4 : 5,
     words: [], bullets: [], floats: [], tank: { x: W / 2, tx: W / 2, angle: -Math.PI / 2, dir: 0 },
-    task: null, lastTask: null, score: 0, combo: 0, maxCombo: 0, lives: SHOOT_LIVES, hits: 0, missed: [],
+    task: null, lastTask: null, score: 0, combo: 0, maxCombo: 0, mistakes: 0, hits: 0, missed: [], drag: null,
     time: SHOOT_TIME, raf: 0, last: 0, spawnIn: 0, over: false, mute: store.get('pt-rush-mute', false),
     colors: { ink: cssVar('--ink', '#1c1b18'), surface: cssVar('--surface', '#fffdf9'), line: cssVar('--line', '#e7e2d6'), accent: cssVar('--accent', '#0f7a52'), muted: cssVar('--muted', '#7d786c') },
   };
@@ -2734,23 +2736,18 @@ function shootNewTask() {
   const t = $('shTask'); if (t) t.textContent = c.tr;
 }
 
-// Размер шрифта, чтобы слово влезло в свою дорожку
-function shootFit(text) {
-  const s = shoot, max = s.laneW - 14;
-  let size = 19;
+// Маленькое облачко по размеру слова; длинное слово чуть уменьшается
+function shootMeasure(text) {
+  const s = shoot, max = s.W * 0.42;
+  let size = 15, tw = text.length * 8;
   if (s.ctx.measureText) {
-    for (; size > 10; size--) { s.ctx.font = `600 ${size}px system-ui, sans-serif`; if (s.ctx.measureText(text).width <= max - 12) break; }
+    for (; size > 11; size--) { s.ctx.font = `600 ${size}px system-ui, sans-serif`; tw = s.ctx.measureText(text).width; if (tw + 14 <= max) break; }
   }
-  return size;
+  return { size, w: Math.min(max, tw + 14), h: size + 10 };
 }
 
 function shootSpawn() {
   const s = shoot;
-  // свободная дорожка: в ней нет слова, которое ещё близко к верху
-  const free = [];
-  for (let l = 0; l < s.lanes; l++) if (!s.words.some(w => w.lane === l && w.y < s.H * 0.38)) free.push(l);
-  if (!free.length) return false;
-  const lane = free[Math.floor(Math.random() * free.length)];
   const hasTarget = s.words.some(w => w.target);
   let card;
   if (!hasTarget || Math.random() < 0.3) card = s.task;
@@ -2764,11 +2761,21 @@ function shootSpawn() {
     const cands = s.others.filter(c => normKey(c.front) !== normKey(s.task.front));
     if (cands.length) card = cands[Math.floor(Math.random() * cands.length)];
   }
-  const size = shootFit(card.front);
+  const m = shootMeasure(card.front);
   const elapsed = SHOOT_TIME - s.time;
-  const speed = (s.H / 9) * (0.8 + Math.random() * 0.45) * (1 + elapsed / SHOOT_TIME * 0.6);
-  s.words.push({ card, target: normKey(card.front) === normKey(s.task.front), lane, x: (lane + 0.5) * s.laneW, y: -20, speed, size, w: s.laneW - 14, h: size + 18 });
-  return true;
+  let speed = (s.H / 9) * (0.8 + Math.random() * 0.45) * (1 + elapsed / SHOOT_TIME * 0.6);
+  // место по ширине: слово не должно появиться над другим, которое ещё у самого верха.
+  // Под кем оно окажется, того оно не обгонит: скорость не больше, чем у нижнего.
+  const y0 = -m.h;
+  for (let tries = 0; tries < 14; tries++) {
+    const x = m.w / 2 + 4 + Math.random() * (s.W - m.w - 8);
+    const below = s.words.filter(o => Math.abs(o.x - x) < (o.w + m.w) / 2 + 8);
+    if (below.some(o => o.y - o.h / 2 < y0 + m.h / 2 + 26)) continue;
+    for (const o of below) speed = Math.min(speed, o.speed);
+    s.words.push({ card, target: normKey(card.front) === normKey(s.task.front), x, y: y0, speed, size: m.size, w: m.w, h: m.h });
+    return true;
+  }
+  return false;
 }
 
 function shootFire(tx, ty) {
@@ -2794,14 +2801,14 @@ function shootHit(w) {
     shootNewTask();
   } else {
     shootLose(w.card);
-    s.floats.push({ text: `${w.card.front} — ${w.card.tr}`, x: w.x, y: w.y, t: 1.4, good: false });
+    s.floats.push({ text: `−${SHOOT_PENALTY} · ${w.card.front} — ${w.card.tr}`, x: w.x, y: w.y, t: 1.4, good: false });
   }
   shootHud();
 }
 
 function shootLose(card) {
   const s = shoot;
-  s.combo = 0; s.lives--;
+  s.combo = 0; s.mistakes++; s.score = Math.max(0, s.score - SHOOT_PENALTY);
   if (card && !s.missed.some(m => normKey(m.front) === normKey(card.front))) s.missed.push(card);
   if (navigator.vibrate) try { navigator.vibrate(60); } catch (e) {}
 }
@@ -2811,7 +2818,7 @@ function shootHud() {
   if (!s) return;
   const m = shootMult(s.combo);
   const set = (id, v) => { const el = $(id); if (el) el.innerHTML = v; };
-  set('shLives', '❤️'.repeat(Math.max(0, s.lives)) + '🤍'.repeat(SHOOT_LIVES - Math.max(0, s.lives)));
+  set('shMiss', `❌ ${s.mistakes}`);
   set('shCombo', s.combo ? `🔥 ${s.combo}${m > 1 ? ` · ×${m}` : ''}` : 'Комбо 0');
   const c = $('shCombo'); if (c) c.classList.toggle('on', s.combo > 0);
   set('shScore', String(s.score));
@@ -2825,14 +2832,15 @@ function shootFrame(now) {
   s.last = now;
   const prevSec = Math.ceil(s.time);
   s.time -= dt;
-  // танк едет к цели (тап по полю) или от кнопок ◀ ▶
+  // танк едет за пальцем (или от стрелок на клавиатуре), башня плавно возвращается вверх
   const tank = s.tank;
-  if (tank.dir) tank.tx = Math.max(30, Math.min(s.W - 30, tank.x + tank.dir * 260 * dt * 4));
+  if (tank.dir) tank.tx = Math.max(30, Math.min(s.W - 30, tank.x + tank.dir * 40));
   const dx = tank.tx - tank.x;
-  tank.x += Math.sign(dx) * Math.min(Math.abs(dx), 380 * dt);
+  tank.x += Math.sign(dx) * Math.min(Math.abs(dx), Math.max(500, Math.abs(dx) * 12) * dt);
+  tank.angle += (-Math.PI / 2 - tank.angle) * Math.min(1, dt * 4);
   // появление слов
   s.spawnIn -= dt;
-  if (s.spawnIn <= 0 && s.words.length < s.lanes + 1) { if (shootSpawn()) s.spawnIn = 0.9 + Math.random() * 0.8; else s.spawnIn = 0.2; }
+  if (s.spawnIn <= 0 && s.words.length < s.maxWords) { if (shootSpawn()) s.spawnIn = 0.9 + Math.random() * 0.8; else s.spawnIn = 0.2; }
   if (!s.words.some(w => w.target)) s.spawnIn = Math.min(s.spawnIn, 0.15);
   // падение
   for (const w of s.words.slice()) {
@@ -2841,7 +2849,7 @@ function shootFrame(now) {
       s.words.splice(s.words.indexOf(w), 1);
       if (w.target) {
         shootLose(w.card);
-        s.floats.push({ text: `${w.card.front} — ${w.card.tr}`, x: w.x, y: s.groundY - 30, t: 1.6, good: false });
+        s.floats.push({ text: `−${SHOOT_PENALTY} · ${w.card.front} — ${w.card.tr}`, x: w.x, y: s.groundY - 30, t: 1.6, good: false });
         shootNewTask();
         shootHud();
       }
@@ -2857,7 +2865,7 @@ function shootFrame(now) {
   for (const f of s.floats.slice()) { f.t -= dt; f.y -= 22 * dt; if (f.t <= 0) s.floats.splice(s.floats.indexOf(f), 1); }
   if (Math.ceil(s.time) !== prevSec) shootHud();
   shootDraw();
-  if (s.lives <= 0 || s.time <= 0) return shootOver();
+  if (s.time <= 0) return shootOver();
   s.raf = requestAnimationFrame(shootFrame);
 }
 
@@ -2865,16 +2873,18 @@ function shootDraw() {
   const s = shoot, c = s.ctx, col = s.colors;
   if (!c.fillRect) return;
   c.clearRect(0, 0, s.W, s.H);
-  // дорожки
+  // линия прицела над танком
   c.strokeStyle = col.line; c.lineWidth = 1;
-  for (let l = 1; l < s.lanes; l++) { c.beginPath(); c.moveTo(l * s.laneW, 0); c.lineTo(l * s.laneW, s.groundY); c.stroke(); }
+  if (c.setLineDash) c.setLineDash([4, 6]);
+  c.beginPath(); c.moveTo(s.tank.x, s.groundY - 36); c.lineTo(s.tank.x, 0); c.stroke();
+  if (c.setLineDash) c.setLineDash([]);
   // земля
   c.fillStyle = col.line; c.fillRect(0, s.groundY + 14, s.W, s.H - s.groundY - 14);
   // слова
   for (const w of s.words) {
     const x = w.x - w.w / 2, y = w.y - w.h / 2;
     c.fillStyle = col.surface; c.strokeStyle = col.accent; c.lineWidth = 2;
-    shootRound(c, x, y, w.w, w.h, 12); c.fill(); c.stroke();
+    shootRound(c, x, y, w.w, w.h, 9); c.fill(); c.stroke();
     c.fillStyle = col.ink; c.font = `600 ${w.size}px system-ui, sans-serif`; c.textAlign = 'center'; c.textBaseline = 'middle';
     c.fillText(w.card.front, w.x, w.y + 1);
   }
@@ -2914,8 +2924,8 @@ function shootOver() {
   const best = store.get(shootBestKey(), 0), record = s.score > best;
   if (record) store.set(shootBestKey(), s.score);
   $('rushBody').innerHTML = `<div class="rush-card rush-intro">
-      <div class="rush-big">${record ? '🏆 Новый рекорд!' : s.lives <= 0 ? 'Жизни кончились' : 'Время вышло'}</div>
-      <div class="rush-stats"><div><b>${s.score}</b><span>очков</span></div><div><b>${s.hits}</b><span>попаданий</span></div><div><b>${s.maxCombo}</b><span>лучшее комбо</span></div></div>
+      <div class="rush-big">${record ? '🏆 Новый рекорд!' : 'Время вышло'}</div>
+      <div class="rush-stats"><div><b>${s.score}</b><span>очков</span></div><div><b>${s.hits}</b><span>попаданий</span></div><div><b>${s.mistakes}</b><span>ошибок</span></div><div><b>${s.maxCombo}</b><span>лучшее комбо</span></div></div>
       ${record ? '' : `<div class="dlg-ru">Рекорд: <b>${best}</b></div>`}
       ${s.missed.length ? `<div class="rush-missed"><div class="dlg-who">Ошибки</div>${s.missed.map(m => `<div class="rush-miss"><b>${esc(m.front)}</b> <button class="spk" data-rush="say" data-src="${esc(clipFor(m, 'f') || '')}" data-text="${esc(m.front)}">🔊</button> — ${esc(m.tr)}</div>`).join('')}</div>` : ''}
       <button class="primary" data-shoot="start">Ещё раз</button>
@@ -2923,31 +2933,38 @@ function shootOver() {
     </div>`;
 }
 
-// Управление: тап по слову — выстрел в него, тап по пустому полю — танк едет туда
+// Управление: палец на поле — танк едет за ним по горизонтали; тап прямо по слову — выстрел в него
+function shootXY(e) {
+  const s = shoot, r = $('shootCv').getBoundingClientRect();
+  return [(e.clientX - r.left) * (s.W / (r.width || s.W)), (e.clientY - r.top) * (s.H / (r.height || s.H))];
+}
 function shootPointer(e) {
   const s = shoot;
   if (!s || s.over) return;
-  const r = e.currentTarget.getBoundingClientRect();
-  const x = (e.clientX - r.left) * (s.W / (r.width || s.W)), y = (e.clientY - r.top) * (s.H / (r.height || s.H));
-  const w = s.words.find(w => Math.abs(x - w.x) <= w.w / 2 + 8 && Math.abs(y - w.y) <= w.h / 2 + 12);
+  const [x, y] = shootXY(e);
+  s.tank.tx = Math.max(30, Math.min(s.W - 30, x));
+  const w = s.words.find(w => Math.abs(x - w.x) <= w.w / 2 + 4 && Math.abs(y - w.y) <= w.h / 2 + 6);
   if (w) {
-    s.tank.tx = Math.max(30, Math.min(s.W - 30, w.x));
     // упреждение: слово успеет сдвинуться вниз, пока летит пуля
     const lead = w.speed * (Math.hypot(w.x - s.tank.x, w.y - s.groundY) / 900);
     shootFire(w.x, w.y + lead);
-  } else s.tank.tx = Math.max(30, Math.min(s.W - 30, x));
+  }
 }
 
 $('rushBody').addEventListener('pointerdown', e => {
-  if (e.target.id === 'shootCv') { e.preventDefault(); shootPointer(e); return; }
-  const b = e.target.closest('[data-shoot]');
-  if (!b || !shoot) return;
-  if (b.dataset.shoot === 'left') shoot.tank.dir = -1;
-  else if (b.dataset.shoot === 'right') shoot.tank.dir = 1;
+  if (e.target.id !== 'shootCv' || !shoot) return;
+  e.preventDefault();
+  shoot.drag = e.pointerId;
+  try { e.target.setPointerCapture(e.pointerId); } catch (err) {}
+  shootPointer(e);
 });
-['pointerup', 'pointercancel', 'pointerleave'].forEach(ev => $('rushBody').addEventListener(ev, e => {
-  const b = e.target.closest && e.target.closest('[data-shoot="left"],[data-shoot="right"]');
-  if (b && shoot) shoot.tank.dir = 0;
+$('rushBody').addEventListener('pointermove', e => {
+  if (!shoot || shoot.over || shoot.drag !== e.pointerId) return;
+  const [x] = shootXY(e);
+  shoot.tank.tx = Math.max(30, Math.min(shoot.W - 30, x));
+});
+['pointerup', 'pointercancel'].forEach(ev => $('rushBody').addEventListener(ev, e => {
+  if (shoot && shoot.drag === e.pointerId) shoot.drag = null;
 }));
 $('rushBody').addEventListener('click', e => {
   const b = e.target.closest('[data-shoot]');
