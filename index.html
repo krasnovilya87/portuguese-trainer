@@ -211,8 +211,6 @@
   .dlg-line .dlg-tools { margin-top: 4px; }
   .dlg-line .ph-tl, .dlg-card .ph-tl { margin-top: 1px; }
   .dlg-who { color: var(--muted); font-size: 12.5px; font-weight: 600; margin-bottom: 2px; }
-  .games-grid { grid-template-columns: 1fr; }
-  .game-tile .cnt { white-space: normal; }
   .rush { display: flex; flex-direction: column; gap: 12px; padding-bottom: 12px; }
   .rush-hud { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 17px; }
   .rush-combo { color: var(--muted); font-weight: 650; }
@@ -487,7 +485,6 @@
     <button class="menu-btn" id="goTopics" data-ico="🃏">Слова</button>
     <button class="menu-btn" id="goPhrases" data-ico="💬">Фразы по темам</button>
     <button class="menu-btn" id="goDialog" data-ico="🗣️">Диалог</button>
-    <button class="menu-btn" id="goGames" data-ico="🎮">Игры</button>
     <button class="menu-btn" id="goFav" data-ico="⭐">Избранное</button>
     <button class="menu-btn" id="goTest" data-ico="🧠">Тест</button>
     <button class="menu-btn" id="goAdd" data-ico="➕">Добавить</button>
@@ -495,9 +492,11 @@
     <div class="ver">версия 2026-12-29b</div>
   </div>
 
-  <!-- Игры -->
-  <div id="vGames" class="view scroll"><div id="gamesBody" class="grid games-grid"></div></div>
-  <div id="vRush" class="view scroll"><div id="rushBody" class="rush"></div></div>
+  <!-- Режим «Игра» внутри темы: Word Rush по словам, которые учишь -->
+  <div id="vRush" class="view scroll">
+    <div class="row seg mode-seg"><button data-mode="cards">🃏 Карточки</button><button data-mode="list">📋 Список</button><button data-mode="game">⚡ Игра</button></div>
+    <div id="rushBody" class="rush"></div>
+  </div>
 
   <!-- Добавить: ИИ делает карточку и/или фразу из любого текста -->
   <div id="vAdd" class="view scroll">
@@ -524,7 +523,7 @@
 
   <!-- Карточки -->
   <div id="vCards" class="view">
-    <div class="row seg mode-seg"><button data-mode="cards">🃏 Карточки</button><button data-mode="list">📋 Список</button></div>
+    <div class="row seg mode-seg"><button data-mode="cards">🃏 Карточки</button><button data-mode="list">📋 Список</button><button data-mode="game">⚡ Игра</button></div>
     <div class="row seg" id="sides">
       <button id="sidePt">🇧🇷 Португальский</button>
       <button id="sideRu">🇷🇺 Русский</button>
@@ -577,7 +576,7 @@
 
   <!-- Список одной темы (слова или фразы) -->
   <div id="vPhraseTopic" class="view">
-    <div class="row seg mode-seg"><button data-mode="cards">🃏 Карточки</button><button data-mode="list">📋 Список</button></div>
+    <div class="row seg mode-seg"><button data-mode="cards">🃏 Карточки</button><button data-mode="list">📋 Список</button><button data-mode="game">⚡ Игра</button></div>
     <div id="topicDetail" class="scroll"></div>
   </div>
 
@@ -613,7 +612,7 @@
 <script>
 const TOPIC_ICONS = ['🛍️', '☕', '🏨', '🚌', '👋', '🗺️'];
 const DECK_ICONS = { numbers: '🔢', verbs: '🏃', nouns: '📦', adjs: '🎨', phrases: '💬' };
-const VIEWS = { home: 'vHome', search: 'vSearch',topics: 'vTopics', cards: 'vCards', phrases: 'vPhrases', phraseTopic: 'vPhraseTopic', add: 'vAdd', rating: 'vRating', dialogs: 'vDialogs', scenes: 'vScenes', dialog: 'vDialog', games: 'vGames', rush: 'vRush' };
+const VIEWS = { home: 'vHome', search: 'vSearch',topics: 'vTopics', cards: 'vCards', phrases: 'vPhrases', phraseTopic: 'vPhraseTopic', add: 'vAdd', rating: 'vRating', dialogs: 'vDialogs', scenes: 'vScenes', dialog: 'vDialog', rush: 'vRush' };
 // Адрес Cloudflare Worker для кнопки «Добавить» (см. worker/README.md). Пока пусто, кнопка подскажет, что делать.
 const ADD_API = 'https://portuguese-trainer-add.krasnovilya87.workers.dev/add';
 
@@ -1007,8 +1006,7 @@ function titleOf(name) {
   if (name === 'search') return 'Поиск';
   if (name === 'fav') return 'Избранное';
   if (name === 'dialogs') return 'Диалог';
-  if (name === 'games') return 'Игры';
-  if (name === 'rush') return 'Word Rush';
+  if (name === 'rush') return curDeck.title;
   if (name === 'scenes') return SCENES[dlgTi] ? SCENES[dlgTi].topic : 'Диалог';
   if (name === 'dialog') { const sc = SCENES[dlgTi] && dlgScene(dlgTi, dlgSid); return sc ? sc.title : 'Диалог'; }
   return '';
@@ -1026,7 +1024,7 @@ function show(name) {
   if (name === 'topics') buildTopics();
   if (name === 'phrases' && phrasesBuilt) buildTopicMenu();
   $('ttl').textContent = titleOf(name);
-  if (name === 'cards' || name === 'phraseTopic') buildModeSeg();
+  if (name === 'cards' || name === 'phraseTopic' || name === 'rush') buildModeSeg();
   if (name === 'cards') applyTestUi();
 }
 
@@ -1137,15 +1135,18 @@ function openAt(deckId, key, screen) {
   return true;
 }
 
+const modeOfScreen = name => (name === 'phraseTopic' ? 'list' : name === 'rush' ? 'game' : 'cards');
 function buildModeSeg() {
-  const m = stack[stack.length - 1] === 'phraseTopic' ? 'list' : 'cards';
+  const m = modeOfScreen(stack[stack.length - 1]);
   document.querySelectorAll('.mode-seg button').forEach(b => b.classList.toggle('active', b.dataset.mode === m));
 }
 
 document.querySelectorAll('.mode-seg button').forEach(b => b.onclick = () => {
-  if ((stack[stack.length - 1] === 'phraseTopic' ? 'list' : 'cards') === b.dataset.mode) return;
-  store.set('pt-mode-' + curDeck.kind, b.dataset.mode);
+  if (modeOfScreen(stack[stack.length - 1]) === b.dataset.mode) return;
   stopClip();
+  // игру не запоминаем как режим темы: тема по-прежнему открывается карточками или списком
+  if (b.dataset.mode === 'game') { stack[stack.length - 1] = 'rush'; show('rush'); rushMenu(); return; }
+  store.set('pt-mode-' + curDeck.kind, b.dataset.mode);
   const name = screenFor(curDeck.kind);
   stack[stack.length - 1] = name;
   if (name === 'phraseTopic') renderList();
@@ -2520,49 +2521,49 @@ document.querySelectorAll('#dlgStages button').forEach(b => b.onclick = () => {
   renderDialog(true);
 });
 $('goDialog').onclick = () => { buildDialogMenu(); go('dialogs'); };
-// ===== Игры =====
-// Word Rush: португальское слово и четыре перевода, на ответ 3 секунды. Правильные ответы подряд
-// дают комбо (каждые 5 подряд — множитель очков +1), ошибка или «не успел» сбрасывают комбо и
-// отнимают жизнь. Жизней три. Рекорд хранится в store и синхронизируется между устройствами.
+// ===== Режим «Игра»: Word Rush =====
+// Слово темы по-португальски и четыре перевода, на ответ 3 секунды. В игру попадают слова, которые
+// ты сейчас учишь в этой теме (выбранные «Учу», а если ничего не выбрано, все невыученные). Если все
+// слова темы выучены, играем всеми. Неверные варианты берутся из всей темы (в маленькой теме добавляются
+// переводы из других наборов). Правильные ответы подряд дают комбо, каждые 5 подряд — множитель очков +1.
+// Ошибка или «не успел» сбрасывают комбо и отнимают жизнь, жизней три. Рекорд хранится по теме.
 const RUSH_TIME = 3000, RUSH_LIVES = 3;
 var rush = null;   // var: show() может обратиться к ней раньше, чем дойдёт эта строка
 
-function rushPool(src) {
-  const out = [];
-  TOPICS.forEach(t => {
-    const l = src === 'learned' ? new Set(store.get('pt-learned-' + t.id, [])) : null;
-    t.cards.forEach(c => { if (c.front && c.tr && (!l || l.has(keyOf(c)))) out.push({ ...c, _deck: t.id }); });
-  });
+function rushWords() {
+  const open = queue.filter(c => c.front && c.tr);
+  if (open.length) return { list: open, allLearned: false };
+  return { list: curDeck.cards.filter(c => c.front && c.tr), allLearned: true };
+}
+function rushDistractors() {
+  const out = curDeck.cards.filter(c => c.tr);
+  if (new Set(out.map(c => normKey(c.tr))).size >= 4) return out;
+  TOPICS.forEach(t => t.cards.forEach(c => { if (c.tr) out.push(c); }));
   return out;
 }
+const rushBestKey = () => 'pt-rush-best-' + curDeck.id;
 const rushShuffle = a => { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
-
-function buildGames() {
-  const best = store.get('pt-rush-best', 0);
-  $('gamesBody').innerHTML = `<button class="topic-tile game-tile" data-game="rush"><span class="ico">⚡</span><span class="nm">Word Rush</span>
-    <span class="cnt">Слово и 4 перевода, 3 секунды на ответ${best ? ` · рекорд ${best}` : ''}</span></button>`;
-}
-$('gamesBody').addEventListener('click', e => { if (e.target.closest('[data-game="rush"]')) { go('rush'); rushMenu(); } });
 
 function rushMenu() {
   rushStop();
-  const learnedN = rushPool('learned').length;
-  const src = store.get('pt-rush-src', 'all') === 'learned' && learnedN >= 4 ? 'learned' : 'all';
-  const best = store.get('pt-rush-best', 0);
+  rush = null;
+  const { list, allLearned } = rushWords();
+  const best = store.get(rushBestKey(), 0);
+  const what = allLearned ? `Все слова темы выучены, поэтому играем всеми (${list.length}).`
+    : selected.size ? `Слова, которые ты учишь: ${list.length}.` : `Ничего не выбрано для изучения, поэтому играем всеми невыученными: ${list.length}.`;
   $('rushBody').innerHTML = `<div class="rush-card rush-intro">
       <div class="rush-big">⚡ Word Rush</div>
       <div class="dlg-ru">Появляется слово по-португальски. Выбери перевод за 3 секунды. Правильные ответы подряд дают комбо, ошибка его сбрасывает. После трёх ошибок игра заканчивается.</div>
-      <div class="row seg rush-src"><button data-rush="src" data-v="all" class="${src === 'all' ? 'active' : ''}">Все слова</button><button data-rush="src" data-v="learned" class="${src === 'learned' ? 'active' : ''}" ${learnedN >= 4 ? '' : 'disabled'}>Выученные (${learnedN})</button></div>
-      ${best ? `<div class="dlg-ru">Рекорд: <b>${best}</b></div>` : ''}
-      <button class="primary" data-rush="start">Начать</button>
+      <div class="dlg-ru">${esc(what)}${list.length < 4 ? ' Слов мало, поэтому они будут повторяться.' : ''}</div>
+      ${best ? `<div class="dlg-ru">Рекорд в этой теме: <b>${best}</b></div>` : ''}
+      ${list.length ? '<button class="primary" data-rush="start">Начать</button>' : '<div class="dlg-ru">В этой теме нет слов для игры.</div>'}
     </div>`;
 }
 
 function rushStart() {
-  const src = store.get('pt-rush-src', 'all') === 'learned' && rushPool('learned').length >= 4 ? 'learned' : 'all';
-  const pool = rushPool(src);
-  if (pool.length < 4) return;
-  rush = { pool, order: rushShuffle(pool.slice()), i: 0, score: 0, combo: 0, maxCombo: 0, lives: RUSH_LIVES, right: 0, missed: [], timer: null, locked: false, mute: store.get('pt-rush-mute', false) };
+  const pool = rushWords().list;
+  if (!pool.length) return;
+  rush = { pool, others: rushDistractors(), order: rushShuffle(pool.slice()), i: 0, score: 0, combo: 0, maxCombo: 0, lives: RUSH_LIVES, right: 0, missed: [], timer: null, locked: false, mute: store.get('pt-rush-mute', false) };
   rushNext();
 }
 
@@ -2573,15 +2574,8 @@ function rushStop() {
 
 // Четыре варианта: верный и три других перевода, лучше из того же набора, без повторов
 function rushOptions(c) {
-  const same = rush.pool.filter(x => x._deck === c._deck);
-  const src = same.length >= 8 ? same : rush.pool;
   const opts = [c.tr], seen = new Set([normKey(c.tr)]);
-  for (const x of rushShuffle(src.slice())) {
-    if (opts.length === 4) break;
-    const k = normKey(x.tr);
-    if (!seen.has(k)) { seen.add(k); opts.push(x.tr); }
-  }
-  for (const x of rushShuffle(rush.pool.slice())) {
+  for (const x of rushShuffle(rush.others.slice())) {
     if (opts.length === 4) break;
     const k = normKey(x.tr);
     if (!seen.has(k)) { seen.add(k); opts.push(x.tr); }
@@ -2638,15 +2632,15 @@ function rushAnswer(i) {
 
 function rushOver() {
   rushStop();
-  const best = store.get('pt-rush-best', 0), record = rush.score > best;
-  if (record) store.set('pt-rush-best', rush.score);
+  const best = store.get(rushBestKey(), 0), record = rush.score > best;
+  if (record) store.set(rushBestKey(), rush.score);
   $('rushBody').innerHTML = `<div class="rush-card rush-intro">
       <div class="rush-big">${record ? '🏆 Новый рекорд!' : 'Игра окончена'}</div>
       <div class="rush-stats"><div><b>${rush.score}</b><span>очков</span></div><div><b>${rush.right}</b><span>верно</span></div><div><b>${rush.maxCombo}</b><span>лучшее комбо</span></div></div>
       ${record ? '' : `<div class="dlg-ru">Рекорд: <b>${best}</b></div>`}
       ${rush.missed.length ? `<div class="rush-missed"><div class="dlg-who">Ошибки</div>${rush.missed.map(m => `<div class="rush-miss"><b>${esc(m.front)}</b> <button class="spk" data-rush="say" data-src="${esc(clipFor(m, 'f') || '')}" data-text="${esc(m.front)}">🔊</button> — ${esc(m.tr)}</div>`).join('')}</div>` : ''}
       <button class="primary" data-rush="start">Ещё раз</button>
-      <button data-rush="menu">К выбору слов</button>
+      <button data-rush="menu">Назад к правилам</button>
     </div>`;
 }
 
@@ -2656,7 +2650,6 @@ $('rushBody').addEventListener('click', e => {
   const act = b.dataset.rush;
   if (act === 'start') rushStart();
   else if (act === 'menu') rushMenu();
-  else if (act === 'src') { store.set('pt-rush-src', b.dataset.v); rushMenu(); }
   else if (act === 'ans') rushAnswer(+b.dataset.i);
   else if (act === 'mute') { rush.mute = !rush.mute; store.set('pt-rush-mute', rush.mute); b.textContent = rush.mute ? '🔇' : '🔊'; if (rush.mute) stopClip(); }
   else if (act === 'say') playClip(b.dataset.src || null, b.dataset.text);
@@ -2666,7 +2659,6 @@ document.addEventListener('keydown', e => {
   if (stack[stack.length - 1] !== 'rush' || !rush || rush.locked || !/^[1-4]$/.test(e.key)) return;
   rushAnswer(+e.key - 1);
 });
-$('goGames').onclick = () => { buildGames(); go('games'); };
 
 
 
