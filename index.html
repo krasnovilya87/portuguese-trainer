@@ -519,7 +519,7 @@
     <button class="menu-btn" id="goTest" data-ico="🧠">Тест</button>
     <button class="menu-btn" id="goAdd" data-ico="➕">Добавить</button>
     <button class="menu-btn hidden" id="goSync" data-ico="☁️">Включить синхронизацию</button>
-    <div class="ver">версия 2026-12-29n</div>
+    <div class="ver">версия 2026-12-29o</div>
   </div>
 
   <!-- Режим «Игра» внутри темы: Word Rush по словам, которые учишь -->
@@ -2576,19 +2576,26 @@ document.querySelectorAll('#dlgStages button').forEach(b => b.onclick = () => {
 });
 $('goDialog').onclick = () => { buildDialogMenu(); go('dialogs'); };
 // ===== Режим «Игра»: Word Rush =====
-// Слово темы по-португальски и четыре перевода, на ответ 3 секунды. В игре все слова темы.
-// Слово, угаданное 5 раз подряд, больше не показывается; ошибка на нём начинает его счёт заново.
+// Слово темы по-португальски и четыре перевода, на ответ 3 секунды. В игре одновременно до 10 слов
+// темы, они повторяются вперемешку. Слово, угаданное 5 раз подряд, уходит, а на его место приходит
+// следующее: сначала слова из «Учу», потом остальные невыученные, потом выученные. Ошибка на слове
+// начинает его счёт заново.
 // Жизней нет: игра идёт, пока не пройдены все слова или пока не нажмёшь ⏸ и «Закончить».
 // Ошибка или «не успел» сбрасывают комбо и снимают 5 очков. Каждые 5 верных подряд — множитель +1 (до ×5)
 // и красивый эффект. Неверные варианты берутся из всей темы (в маленькой теме добавляются переводы
 // из других наборов). Рекорд хранится по теме.
-const RUSH_TIME = 3000, RUSH_NEED = 5, RUSH_PENALTY = 5;
+const RUSH_TIME = 3000, RUSH_NEED = 5, RUSH_PENALTY = 5, RUSH_ACTIVE = 10;
 const rushMult = combo => Math.min(5, 1 + Math.floor(combo / 5));   // множитель очков, не больше ×5
 var rush = null;   // var: show() может обратиться к ней раньше, чем дойдёт эта строка
 
+// все слова темы по порядку прихода в игру: «Учу», остальные невыученные, выученные
 function rushWords() {
   const seen = new Set();
-  return curDeck.cards.filter(c => c.front && c.tr && !seen.has(keyOf(c)) && seen.add(keyOf(c)));
+  const all = curDeck.cards.filter(c => c.front && c.tr && !seen.has(keyOf(c)) && seen.add(keyOf(c)));
+  const sel = all.filter(c => selected.has(keyOf(c)) && !learned.has(keyOf(c)));
+  const open = all.filter(c => !selected.has(keyOf(c)) && !learned.has(keyOf(c)));
+  const done = all.filter(c => learned.has(keyOf(c)));
+  return [...rushShuffle(sel), ...rushShuffle(open), ...rushShuffle(done)];
 }
 function rushDistractors() {
   const out = curDeck.cards.filter(c => c.tr);
@@ -2609,7 +2616,7 @@ function rushMenu() {
   $('rushBody').innerHTML = `<div class="dlg-ru rush-what">${esc(what)}${list.length && list.length < 4 ? ' Слов мало, поэтому они будут повторяться.' : ''}</div>
     <div class="rush-card rush-intro">
       <div class="rush-big">⚡ Word Rush</div>
-      <div class="dlg-ru">Появляется слово по-португальски, выбери перевод за 3 секунды. В игре все слова темы. Слово, которое ты угадал 5 раз подряд, больше не появляется. Правильные ответы подряд дают комбо, ошибка его сбрасывает и снимает 5 очков. Игра идёт, пока не пройдёшь все слова или не нажмёшь ⏸ и «Закончить».</div>
+      <div class="dlg-ru">Появляется слово по-португальски, выбери перевод за 3 секунды. В игре сразу до 10 слов, они повторяются вперемешку. Слово, которое ты угадал 5 раз подряд, уходит, а вместо него приходит новое: сначала из «Учу», потом остальные слова темы. Правильные ответы подряд дают комбо, ошибка его сбрасывает и снимает 5 очков. Игра идёт, пока не пройдёшь все слова или не нажмёшь ⏸ и «Закончить».</div>
       ${best ? `<div class="dlg-ru">Рекорд в этой теме: <b>${best}</b></div>` : ''}
       ${list.length ? '<button class="primary" data-rush="start">Играть</button>' : '<div class="dlg-ru">В этой теме нет слов для игры.</div>'}
     </div>
@@ -2631,10 +2638,9 @@ function rushStart() {
   const pool = rushWords();
   if (!pool.length) return;
   shootStop(); diveStop();
-  rush = { pool, others: rushDistractors(), order: rushShuffle(pool.slice()), i: 0, streak: new Map(), done: [], score: 0, combo: 0, maxCombo: 0, right: 0, mistakes: 0, missed: [], timer: null, locked: false, paused: false, last: null, mute: store.get('pt-rush-mute', false) };
+  rush = { pool, others: rushDistractors(), active: pool.slice(0, RUSH_ACTIVE), queue: pool.slice(RUSH_ACTIVE), streak: new Map(), done: [], score: 0, combo: 0, maxCombo: 0, right: 0, mistakes: 0, missed: [], timer: null, locked: false, paused: false, last: null, mute: store.get('pt-rush-mute', false) };
   rushNext();
 }
-const rushLeft = () => rush.pool.filter(c => !rush.done.includes(c));
 
 function rushStop() {
   if (rush) { clearTimeout(rush.timer); rush.timer = null; }
@@ -2656,16 +2662,10 @@ function rushOptions(c) {
 
 function rushNext() {
   if (!rush) return;
-  const left = rushLeft();
-  if (!left.length) { rushOver(true); return; }
-  // следующее слово по кругу, пропуская пройденные; то же слово дважды подряд — только если оно одно
-  let c = null;
-  for (let tries = 0; tries < rush.pool.length * 2 + 2 && !c; tries++) {
-    if (rush.i >= rush.order.length) { rush.order = rushShuffle(rush.pool.slice()); rush.i = 0; }
-    const x = rush.order[rush.i++];
-    if (!rush.done.includes(x) && (x !== rush.last || left.length === 1)) c = x;
-  }
-  c = c || left[0];
+  if (!rush.active.length) { rushOver(true); return; }
+  // случайное слово из тех, что сейчас в игре; то же слово дважды подряд — только если оно одно
+  const pick = rush.active.length > 1 ? rush.active.filter(x => x !== rush.last) : rush.active;
+  const c = pick[Math.floor(Math.random() * pick.length)];
   rush.cur = c; rush.last = c;
   rush.opts = rushOptions(c);
   rush.locked = false;
@@ -2704,7 +2704,11 @@ function rushAnswer(i) {
     rush.score += 10 * rushMult(rush.combo - 1);
     const st = (rush.streak.get(c) || 0) + 1;
     rush.streak.set(c, st);
-    if (st >= RUSH_NEED && !rush.done.includes(c)) rush.done.push(c);
+    if (st >= RUSH_NEED && !rush.done.includes(c)) {   // слово пройдено: на его место следующее из списка
+      rush.done.push(c);
+      rush.active.splice(rush.active.indexOf(c), 1);
+      if (rush.queue.length) rush.active.push(rush.queue.shift());
+    }
     const dots = document.querySelectorAll('.rush-dots i'); if (dots[st - 1]) dots[st - 1].classList.add('on');
     if (rush.combo % 5 === 0) rushFx(rush.combo);
   } else {
