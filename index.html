@@ -502,7 +502,7 @@
     <button class="menu-btn" id="goTest" data-ico="🧠">Тест</button>
     <button class="menu-btn" id="goAdd" data-ico="➕">Добавить</button>
     <button class="menu-btn hidden" id="goSync" data-ico="☁️">Включить синхронизацию</button>
-    <div class="ver">версия 2026-12-29i</div>
+    <div class="ver">версия 2026-12-29j</div>
   </div>
 
   <!-- Режим «Игра» внутри темы: Word Rush по словам, которые учишь -->
@@ -2580,7 +2580,7 @@ function rushMenu() {
     </div>
     <div class="rush-card rush-intro">
       <div class="rush-big">🐠 Word Dive</div>
-      <div class="dlg-ru">Подводный мир, вид из-за батискафа: из глубины навстречу плывут слова по-португальски, над полем задание по-русски. Подставь батискаф под нужное слово, когда оно подплывёт. Веди пальцем по полю, батискаф двигается вверх, вниз, влево и вправо вслед за пальцем. Правила как в Word Shooter: каждое слово 5 раз, потом новое, игра идёт до «Закончить», за ошибку минус 5 очков.</div>
+      <div class="dlg-ru">Подводный мир, вид из-за батискафа: из глубины навстречу плывут слова по-португальски, над полем задание по-русски. Наведи фары на нужное слово: слово, на которое светят фары, точно приплывёт в батискаф. Веди пальцем по полю, батискаф двигается вверх, вниз, влево и вправо вслед за пальцем. Правила как в Word Shooter: каждое слово 5 раз, потом новое, игра идёт до «Закончить», за ошибку минус 5 очков.</div>
       ${bestDv ? `<div class="dlg-ru">Рекорд в этой теме: <b>${bestDv}</b></div>` : ''}
       ${list.length ? '<button class="primary" data-dive="start">Играть</button>' : ''}
     </div>`;
@@ -3205,7 +3205,7 @@ function diveStart() {
     <div class="shoot-task dive-task"><span>Поймай слово</span><b id="dvTask"></b></div>
     <canvas id="diveCv" class="shoot-cv"></canvas>
     <div id="dvPause" class="shoot-pause" hidden><button class="primary" data-dive="resume">▶ Продолжить</button><button data-dive="finish">⏹ Закончить</button></div>
-    <div class="dlg-ru shoot-hint">Веди пальцем по полю, батискаф двигается вслед за движением. Короткий тап — плыть в это место.</div>`;
+    <div class="dlg-ru shoot-hint">Наведи луч фар на нужное слово, и оно приплывёт к тебе. Веди пальцем по полю, батискаф двигается вслед за движением.</div>`;
   const cv = $('diveCv');
   const W = Math.max(280, Math.floor($('rushBody').clientWidth || 340));
   const H = Math.round(Math.max(340, Math.min(window.innerHeight * 0.58, 560)));
@@ -3334,7 +3334,8 @@ function diveBurst(x, y, good) {
 function diveJudge(w) {
   const s = dive, sub = s.sub;
   w.judged = true;
-  const caught = Math.abs(w.X - sub.X) < w.hw + 30 / s.kx && Math.abs(w.Y - sub.Y) < w.hh + 24 / s.ky;
+  // ловится только слово, на которое светят фары (оно подсвечено); остальные проплывают мимо
+  const caught = !!w.lit && Math.abs(w.X - sub.X) < w.hw + 30 / s.kx + 0.15 && Math.abs(w.Y - sub.Y) < w.hh + 24 / s.ky + 0.15;
   const p = diveP(w.X, w.Y, 0);
   if (caught && w.target) {
     s.words.splice(s.words.indexOf(w), 1);
@@ -3414,6 +3415,50 @@ function divePause(on) {
 }
 document.addEventListener('visibilitychange', () => { if (document.hidden) divePause(true); });
 
+// Луч фар: коридор от батискафа к точке схода. Это ровно тот путь, по которому плывут слова,
+// которые прилетят в батискаф. Ширина у батискафа — ширина ловли, вдали сужается по перспективе.
+const DIVE_BEAM_W = 30, DIVE_BEAM_H = 24;
+function diveBeam() {
+  const s = dive, sub = s.sub, kf = 1 / (1 + DIVE_ZMAX / DIVE_PERSP);
+  const sx = s.cx + sub.X * s.kx, sy = s.cy0 + sub.Y * s.ky;
+  return { sx, sy, fx: s.cx + sub.X * s.kx * kf, fy: s.vy + (s.cy0 - s.vy) * kf + sub.Y * s.ky * kf, kf };
+}
+// Слово, на которое светят фары, «притягивается»: его место в мире плавно сдвигается к батискафу
+// так, чтобы к моменту подлёта оно точно оказалось в нём. Притягивается одно слово. Захват держится,
+// пока слово в луче (с запасом), так что соседнее слово его не перехватит; новое захватывается,
+// только когда прежнее ушло из луча — значит, ты сам отвёл фары.
+function diveInBeam(w, b, slack) {
+  const ax = b.fx - b.sx, ay = b.fy - b.sy, len2 = ax * ax + ay * ay || 1;
+  const p = diveP(w.X, w.Y, w.z);
+  const t = Math.max(0, Math.min(1, ((p.x - b.sx) * ax + (p.y - b.sy) * ay) / len2));
+  const kk = 1 + (b.kf - 1) * t;
+  const dx = Math.abs(p.x - (b.sx + ax * t)), dy = Math.abs(p.y - (b.sy + ay * t));
+  return dx < (DIVE_BEAM_W * kk + w.pw * p.k * 0.35) * slack && dy < (DIVE_BEAM_H * kk + w.ph * p.k * 0.4) * slack ? dx + dy : -1;
+}
+function diveAim(dt, v) {
+  const s = dive, b = diveBeam();
+  let lock = s.words.find(w => w.lit && w.z > 0) || null, best = null, bestD = Infinity;
+  for (const w of s.words) {
+    if (w.z <= 0 || w.z > DIVE_ZMAX - 0.3) continue;
+    const d = diveInBeam(w, b, 1);
+    if (d >= 0 && d < bestD) { bestD = d; best = w; }
+  }
+  // захват меняется, только если ты сам сдвинул фары или захваченное слово ушло из луча;
+  // слово, выплывшее из глубины прямо в неподвижный луч, захват не перехватывает
+  const moved = !s.lockAt || Math.hypot(s.sub.X - s.lockAt.X, s.sub.Y - s.lockAt.Y) > 0.12;
+  const keep = lock && diveInBeam(lock, b, 1.6) >= 0;
+  let next = keep && !moved ? lock : (best || (keep ? lock : null));
+  if (next !== lock) { if (lock) lock.lit = false; s.lockAt = null; }
+  if (next) {
+    if (!s.lockAt || moved) s.lockAt = { X: s.sub.X, Y: s.sub.Y };
+    next.lit = true;
+    // пока батискаф быстро плывёт, слово только подсвечивается; притягивается, когда фары остановились на нём
+    const a = (s.sub.spd || 0) > 0.8 ? 0 : Math.min(1, v * dt / Math.max(next.z, 0.05));
+    next.X += (s.sub.X - next.X) * a;
+    next.Y += (s.sub.Y - next.Y) * a;
+  }
+}
+
 function diveStep(now) {
   const s = dive;
   const dt = Math.min(0.05, (now - s.last) / 1000);
@@ -3427,6 +3472,7 @@ function diveStep(now) {
   const dX = sub.tX - sub.X, dY = sub.tY - sub.Y, dist = Math.hypot(dX, dY);
   const step = Math.min(dist, Math.max(1.4, dist * 9) * dt);
   if (dist > 0.001) { sub.X += dX / dist * step; sub.Y += dY / dist * step; }
+  sub.spd = dt > 0 ? step / dt : 0;
   sub.roll += (Math.max(-0.4, Math.min(0.4, dX * 2.2)) - sub.roll) * Math.min(1, dt * 7);
   sub.pitch += (Math.max(-1, Math.min(1, dY * 3)) - sub.pitch) * Math.min(1, dt * 7);
   sub.prop += dt * 14;
@@ -3443,6 +3489,7 @@ function diveStep(now) {
   s.spawnIn -= dt;
   if (s.spawnIn <= 0 && s.words.filter(w => w.z > 0).length < 5) { if (diveSpawn()) s.spawnIn = diveRand(1.0, 1.6) / (v / s.speed); else s.spawnIn = 0.15; }
   if (!s.words.some(w => w.target && w.z > 0)) s.spawnIn = Math.min(s.spawnIn, 0.2);
+  diveAim(dt, v);
   for (const w of s.words.slice()) {
     w.z -= v * dt;
     if (!w.judged && w.z <= 0) { diveJudge(w); if (s.over) return; continue; }
@@ -3479,6 +3526,17 @@ function diveDraw() {
     c.beginPath(); c.moveTo(0, p.y); c.lineTo(W, p.y + Math.sin(z * 3) * 2); c.stroke();
   }
   c.globalAlpha = 1;
+  // луч фар: показывает путь слов, которые прилетят в батискаф
+  {
+    const b = diveBeam(), w0 = DIVE_BEAM_W, w1 = DIVE_BEAM_W * b.kf, h0 = DIVE_BEAM_H, h1 = DIVE_BEAM_H * b.kf;
+    const g = c.createLinearGradient ? c.createLinearGradient(b.sx, b.sy, b.fx, b.fy) : null;
+    if (g) { g.addColorStop(0, 'rgba(255,248,190,.38)'); g.addColorStop(1, 'rgba(255,248,190,.04)'); }
+    c.fillStyle = g || 'rgba(255,248,190,.15)';
+    c.beginPath(); c.moveTo(b.sx - w0, b.sy - h0 * 0.2); c.lineTo(b.fx - w1, b.fy); c.lineTo(b.fx + w1, b.fy); c.lineTo(b.sx + w0, b.sy - h0 * 0.2); c.closePath(); c.fill();
+    c.beginPath(); c.moveTo(b.sx - w0 * 0.3, b.sy - h0); c.lineTo(b.fx - w1 * 0.3, b.fy - h1); c.lineTo(b.fx + w1 * 0.3, b.fy - h1); c.lineTo(b.sx + w0 * 0.3, b.sy - h0); c.closePath(); c.fill();
+    // пятно света в конце луча
+    c.fillStyle = 'rgba(255,248,190,.18)'; c.beginPath(); c.arc(b.fx, b.fy, 6, 0, Math.PI * 2); c.fill();
+  }
   // всё, что дальше батискафа, рисуем от дальнего к ближнему
   const items = [];
   for (const d of s.decor) if (d.z > -0.5) items.push([d.z, 0, d]);
@@ -3529,7 +3587,10 @@ function diveDrawWord(c, w, now) {
   const fs = DIVE_FONT * k; if (fs < 3) return;
   const pw = w.pw * k, ph = w.ph * k;
   c.globalAlpha = w.z > 0 ? Math.min(1, (DIVE_ZMAX - w.z) / 1.0) * Math.max(0.35, diveFog(k)) : Math.max(0, 1 + w.z / 0.7);
-  c.fillStyle = 'rgba(170,240,255,.35)'; shootRound(c, p.x - pw / 2 - 4 * k, p.y - ph / 2 - 4 * k, pw + 8 * k, ph + 8 * k, (ph + 8 * k) / 2); c.fill();
+  c.fillStyle = w.lit ? 'rgba(255,230,120,.75)' : 'rgba(170,240,255,.35)';
+  const g = (w.lit ? 7 : 4) * k;
+  shootRound(c, p.x - pw / 2 - g, p.y - ph / 2 - g, pw + g * 2, ph + g * 2, (ph + g * 2) / 2); c.fill();
+  if (w.lit) c.globalAlpha = 1;
   c.fillStyle = '#f4fcff'; shootRound(c, p.x - pw / 2, p.y - ph / 2, pw, ph, ph / 2); c.fill();
   c.strokeStyle = '#5bc0e3'; c.lineWidth = Math.max(1, 2 * k); c.stroke();
   c.fillStyle = 'rgba(255,255,255,.8)'; shootRound(c, p.x - pw / 2 + 5 * k, p.y - ph / 2 + 3 * k, pw - 10 * k, ph * 0.32, ph * 0.16); c.fill();
@@ -3587,10 +3648,9 @@ function diveDrawSub(c, s) {
   // тень-ореол
   c.fillStyle = 'rgba(0,30,60,.25)'; c.beginPath(); if (c.ellipse) c.ellipse(x, y + 30, 34, 8, 0, 0, Math.PI * 2); else c.arc(x, y + 30, 20, 0, Math.PI * 2); c.fill();
   c.save(); c.translate(x, y); c.rotate(sub.roll);
-  // лучи фонарей вперёд, к глубине
-  const dxv = (s.cx - x) * 0.4, dyv = (s.vy - y) * 0.4;
-  c.fillStyle = 'rgba(255,250,200,.16)';
-  for (const sx of [-18, 18]) { c.beginPath(); c.moveTo(sx - 4, -6); c.lineTo(sx + 4, -6); c.lineTo(sx * 0.4 + dxv + 22, dyv - 10); c.lineTo(sx * 0.4 + dxv - 22, dyv - 10); c.closePath(); c.fill(); }
+  // фары по бокам корпуса
+  c.fillStyle = '#fff6c4';
+  for (const fx of [-17, 17]) { c.beginPath(); c.arc(fx, -15, 3.2, 0, Math.PI * 2); c.fill(); }
   // крылья
   c.fillStyle = '#d48c10';
   c.beginPath(); c.moveTo(-24, 2); c.lineTo(-50, 6); c.lineTo(-50, 12); c.lineTo(-22, 12); c.closePath(); c.fill();
