@@ -502,7 +502,7 @@
     <button class="menu-btn" id="goTest" data-ico="🧠">Тест</button>
     <button class="menu-btn" id="goAdd" data-ico="➕">Добавить</button>
     <button class="menu-btn hidden" id="goSync" data-ico="☁️">Включить синхронизацию</button>
-    <div class="ver">версия 2026-12-29k</div>
+    <div class="ver">версия 2026-12-29l</div>
   </div>
 
   <!-- Режим «Игра» внутри темы: Word Rush по словам, которые учишь -->
@@ -3220,23 +3220,22 @@ function diveStart() {
     cx: W / 2, cy0: H * 0.56, vy: H * 0.34, kx: W * 0.40, ky: H * 0.27,
     words: [], parts: [], rings: [], floats: [], shake: 0, clock: 0, speed: 1.15,
     sub: { X: 0, Y: 0.25, tX: 0, tY: 0.25, roll: 0, pitch: 0, prop: 0, kx: 0, ky: 0 },
-    decor: [], fish: [], motes: [], trail: [], ripple: 0,
+    decor: [], fish: [], schools: [], motes: [], trail: [], floorZ: 0,
     task: null, lastTask: null, score: 0, combo: 0, maxCombo: 0, mistakes: 0, hits: 0, missed: [],
     drag: null, start: null, raf: 0, last: 0, spawnIn: 0.4, over: false, paused: false, mute: store.get('pt-rush-mute', false),
   };
-  // градиенты создаются один раз: на телефоне так быстрее
-  if (ctx && ctx.createLinearGradient) {
-    const sea = ctx.createLinearGradient(0, 0, 0, s.vy);
-    sea.addColorStop(0, '#5fd6ee'); sea.addColorStop(1, '#1b86b8');
-    const floor = ctx.createLinearGradient(0, s.vy, 0, H);
-    floor.addColorStop(0, '#1b86b8'); floor.addColorStop(0.3, '#4f9fae'); floor.addColorStop(1, '#e6cf96');
-    const glow = ctx.createRadialGradient(s.cx, s.vy, 4, s.cx, s.vy, W * 0.55);
-    glow.addColorStop(0, 'rgba(190,250,255,.55)'); glow.addColorStop(1, 'rgba(190,250,255,0)');
-    s.grad = { sea, floor, glow };
+  // картинки рифа и рыб рисуются один раз, фон и поверхность — один раз на игру
+  if (ctx && ctx.fillRect) {
+    if (!DIVE_ART || DIVE_ART.dpr !== dpr) DIVE_ART = diveBuildArt(dpr);
+    s.bg = diveMakeBg(s, dpr); s.surf = diveMakeSurface(s, dpr);
+    s.rayGrad = ctx.createLinearGradient(0, 0, 0, H * 0.8);
+    s.rayGrad.addColorStop(0, 'rgba(255,255,235,.34)'); s.rayGrad.addColorStop(1, 'rgba(255,255,235,0)');
   }
-  for (let i = 0; i < 48; i++) s.decor.push(diveDecorItem(diveRand(0, DIVE_ZMAX + 2)));
-  for (let i = 0; i < 9; i++) s.fish.push(diveFishItem(diveRand(0.6, DIVE_ZMAX)));
-  for (let i = 0; i < 3; i++) s.fish.push(diveJellyItem(diveRand(1.5, DIVE_ZMAX)));
+  for (let i = 0; i < 64; i++) s.decor.push(diveDecorItem(diveRand(-0.5, DIVE_ZMAX + 2)));
+  for (let i = 0; i < 6; i++) s.fish.push(diveFishItem(diveRand(0.8, DIVE_ZMAX)));
+  for (let i = 0; i < 2; i++) s.fish.push(diveJellyItem(diveRand(1.5, DIVE_ZMAX)));
+  s.schools = [diveSchool('stripe', 11, 0.2, diveRand(2.5, 4.5)), diveSchool('silver', 14, 0.13, diveRand(4, 6)), diveSchool('stripe', 8, 0.18, DIVE_ZMAX)];
+  for (const g of s.schools) s.fish.push(...g.members);
   for (let i = 0; i < 46; i++) s.motes.push(diveMote(diveRand(0, DIVE_ZMAX)));
   diveNewTask();
   diveHud();
@@ -3256,38 +3255,378 @@ function diveP(X, Y, z) {
   return { x: s.cx + X * s.kx * k, y: s.vy + (s.cy0 - s.vy) * k + Y * s.ky * k, k };
 }
 
-const CORAL_COLORS = ['#ff6f7d', '#ff9f68', '#f78fb3', '#c792ea', '#ffd166', '#ff7ab8'];
-// Риф по бокам: большие ветвистые кораллы, кораллы-мозговики, трубчатые губки, актинии,
-// длинные водоросли, морские звёзды, ракушки и камни. В середине только мелочь на дне,
-// чтобы ничего не закрывало слова.
+// Риф рисуется один раз в отдельные холсты (спрайты), а в каждом кадре только
+// переносится на экран нужного размера: так на телефоне быстрее.
+// Большие массивы рифа стоят по бокам и уходят вдаль стенами, как ущелье.
+let DIVE_ART = null;    // спрайты рифа и рыб, общие для всех игр
+const DIVE_PPU = 110;   // точек спрайта на единицу мира (умножается на плотность экрана)
+const dvPick = a => a[Math.floor(Math.random() * a.length)];
+
+function diveCanvas(w, h) {
+  const cv = document.createElement('canvas');
+  cv.width = Math.max(1, Math.ceil(w)); cv.height = Math.max(1, Math.ceil(h));
+  return { cv, c: cv.getContext('2d') };
+}
+// цвет светлее (f > 0) или темнее (f < 0)
+function dvShade(hex, f) {
+  const n = parseInt(hex.slice(1), 16), t = f > 0 ? 255 : 0, a = Math.abs(f);
+  const ch = v => Math.round(v + (t - v) * a);
+  return `rgb(${ch(n >> 16)},${ch((n >> 8) & 255)},${ch(n & 255)})`;
+}
+// спрайт размером w×h единиц мира, точка опоры внизу по центру
+function diveSprite(w, h, dpr, draw) {
+  const ppu = DIVE_PPU * dpr, { cv, c } = diveCanvas(w * ppu, h * ppu);
+  if (!c || !c.fillRect) return null;
+  c.scale(ppu, ppu); c.translate(w / 2, h);
+  c.lineCap = 'round'; c.lineJoin = 'round';
+  draw(c);
+  return { cv, w, h };
+}
+
+// ---- части рифа (в единицах мира, вверх — минус) ----
+function dvRock(c, x, y, rx, ry, col) {
+  const g = c.createLinearGradient(0, y - ry, 0, y);
+  g.addColorStop(0, dvShade(col, 0.22)); g.addColorStop(1, dvShade(col, -0.4));
+  c.fillStyle = g; c.beginPath(); c.moveTo(x - rx, y);
+  for (let i = 0; i <= 16; i++) {
+    const a = Math.PI + i / 16 * Math.PI, j = 1 + (Math.random() - 0.5) * 0.16;
+    c.lineTo(x + Math.cos(a) * rx * j, y + Math.sin(a) * ry * j);
+  }
+  c.lineTo(x + rx, y); c.closePath(); c.fill();
+  for (let i = 0; i < rx * ry * 90; i++) {   // поры и пятна
+    const a = Math.PI + Math.random() * Math.PI, r = Math.sqrt(Math.random()) * 0.88;
+    c.fillStyle = Math.random() < 0.55 ? 'rgba(0,10,30,.14)' : 'rgba(255,255,255,.10)';
+    c.beginPath(); c.arc(x + Math.cos(a) * rx * r, y + Math.sin(a) * ry * r, diveRand(0.01, 0.035), 0, Math.PI * 2); c.fill();
+  }
+}
+function dvBranch(c, x, y, size, col, thin) {
+  const tip = dvShade(col, 0.4), spread = thin ? 0.45 : 0.7;
+  const grow = (x0, y0, a, l, d, lw) => {
+    const x1 = x0 + Math.cos(a) * l, y1 = y0 + Math.sin(a) * l;
+    c.lineWidth = lw; c.strokeStyle = d >= 3 ? tip : col;
+    c.beginPath(); c.moveTo(x0, y0);
+    c.quadraticCurveTo(x0 + Math.cos(a + 0.25) * l * 0.55, y0 + Math.sin(a + 0.25) * l * 0.55, x1, y1); c.stroke();
+    if (d < 4) for (let i = 0; i < (d === 0 ? 3 : 2); i++) grow(x1, y1, a + diveRand(-spread, spread), l * diveRand(0.62, 0.8), d + 1, lw * 0.74);
+  };
+  for (let i = 0; i < 3; i++) grow(x + diveRand(-0.1, 0.1) * size, y, -Math.PI / 2 + diveRand(-0.55, 0.55), 0.3 * size, 0, (thin ? 0.045 : 0.08) * size);
+}
+function dvTable(c, x, y, r, h, col) {
+  c.fillStyle = dvShade(col, -0.4);   // ножка
+  c.beginPath(); c.moveTo(x - r * 0.16, y); c.quadraticCurveTo(x - r * 0.05, y - h * 0.5, x - r * 0.08, y - h);
+  c.lineTo(x + r * 0.08, y - h); c.quadraticCurveTo(x + r * 0.06, y - h * 0.5, x + r * 0.18, y); c.closePath(); c.fill();
+  c.fillStyle = dvShade(col, -0.5);   // толщина и тень тарелки
+  c.beginPath(); c.ellipse(x, y - h + r * 0.05, r, r * 0.17, 0, 0, Math.PI * 2); c.fill();
+  const g = c.createLinearGradient(0, y - h - r * 0.25, 0, y - h + r * 0.05);
+  g.addColorStop(0, dvShade(col, 0.45)); g.addColorStop(1, dvShade(col, -0.05));
+  c.fillStyle = g; c.beginPath(); c.ellipse(x, y - h - r * 0.04, r, r * 0.19, 0, 0, Math.PI * 2); c.fill();
+  c.strokeStyle = dvShade(col, 0.65); c.lineWidth = r * 0.03;
+  c.beginPath(); c.ellipse(x, y - h - r * 0.04, r * 0.96, r * 0.18, 0, Math.PI * 1.04, Math.PI * 1.96); c.stroke();
+  c.fillStyle = 'rgba(255,255,255,.2)';
+  for (let i = 0; i < 30; i++) {
+    const a = Math.random() * Math.PI * 2, rr = Math.sqrt(Math.random()) * 0.85;
+    c.beginPath(); c.arc(x + Math.cos(a) * r * rr, y - h - r * 0.05 + Math.sin(a) * r * 0.16 * rr, r * 0.022, 0, Math.PI * 2); c.fill();
+  }
+}
+function dvBrain(c, x, y, r, col) {
+  const g = c.createRadialGradient(x - r * 0.35, y - r * 0.8, r * 0.1, x, y - r * 0.3, r * 1.25);
+  g.addColorStop(0, dvShade(col, 0.4)); g.addColorStop(1, dvShade(col, -0.35));
+  c.fillStyle = g; c.beginPath(); c.ellipse(x, y, r * 1.15, r, 0, Math.PI, 0); c.closePath(); c.fill();
+  c.save(); c.beginPath(); c.ellipse(x, y, r * 1.15, r, 0, Math.PI, 0); c.closePath(); c.clip();
+  c.strokeStyle = dvShade(col, -0.45); c.lineWidth = r * 0.045;
+  for (let i = 0; i < 9; i++) {
+    const yy = y - r * (i + 0.4) / 9; c.beginPath();
+    for (let t = 0; t <= 26; t++) { const xx = x - r * 1.2 + t / 26 * r * 2.4, wy = yy + Math.sin(t * 1.4 + i * 2.3) * r * 0.05; t ? c.lineTo(xx, wy) : c.moveTo(xx, wy); }
+    c.stroke();
+  }
+  c.restore();
+}
+function dvCauli(c, x, y, r, col) {   // мягкие кораллы: гроздь шариков
+  const n = 14 + Math.floor(r * 30);
+  for (let i = 0; i < n; i++) {
+    const a = Math.PI + (0.1 + Math.random() * 0.8) * Math.PI, rr = Math.sqrt(Math.random());
+    const px = x + Math.cos(a) * r * rr, py = y + Math.sin(a) * r * 0.75 * rr, br = r * diveRand(0.14, 0.26);
+    const g = c.createRadialGradient(px - br * 0.35, py - br * 0.4, br * 0.1, px, py, br);
+    g.addColorStop(0, dvShade(col, 0.45)); g.addColorStop(1, dvShade(col, -0.25));
+    c.fillStyle = g; c.beginPath(); c.arc(px, py, br, 0, Math.PI * 2); c.fill();
+  }
+}
+function dvFan(c, x, y, r, col) {   // веерный коралл: сеть тонких веток
+  c.globalAlpha = 0.18; c.fillStyle = col;
+  c.beginPath(); c.moveTo(x, y); c.arc(x, y - r * 0.08, r, Math.PI * 1.1, Math.PI * 1.9); c.closePath(); c.fill();
+  c.globalAlpha = 1; c.strokeStyle = col;
+  const grow = (x0, y0, a, l, d) => {
+    const x1 = x0 + Math.cos(a) * l, y1 = y0 + Math.sin(a) * l;
+    c.lineWidth = r * (0.04 - d * 0.006); c.beginPath(); c.moveTo(x0, y0); c.lineTo(x1, y1); c.stroke();
+    if (d < 5) { grow(x1, y1, a - diveRand(0.22, 0.4), l * 0.8, d + 1); grow(x1, y1, a + diveRand(0.22, 0.4), l * 0.8, d + 1); }
+  };
+  grow(x, y, -Math.PI / 2, r * 0.27, 0);
+}
+function dvTubes(c, x, y, h, col) {
+  const n = 3 + Math.floor(Math.random() * 3), w = h * 0.16;
+  for (let i = 0; i < n; i++) {
+    const tx = x + (i - (n - 1) / 2) * w * 1.1, th = h * diveRand(0.55, 1);
+    const g = c.createLinearGradient(tx - w / 2, 0, tx + w / 2, 0);
+    g.addColorStop(0, dvShade(col, -0.3)); g.addColorStop(0.4, dvShade(col, 0.25)); g.addColorStop(1, dvShade(col, -0.35));
+    c.fillStyle = g; shootRound(c, tx - w / 2, y - th, w, th, w / 2); c.fill();
+    c.fillStyle = dvShade(col, -0.6); c.beginPath(); c.ellipse(tx, y - th + w * 0.28, w * 0.33, w * 0.15, 0, 0, Math.PI * 2); c.fill();
+  }
+}
+function dvPlates(c, x, y, r, col) {   // пластинчатый коралл ярусами
+  for (let i = 0; i < 4; i++) {
+    const py = y - r * (0.15 + i * 0.28), pr = r * (1 - i * 0.18), px = x + diveRand(-0.1, 0.1) * r;
+    c.fillStyle = dvShade(col, -0.3); c.beginPath(); c.ellipse(px, py + r * 0.05, pr, r * 0.12, 0, 0, Math.PI * 2); c.fill();
+    c.fillStyle = dvShade(col, 0.2 - i * 0.03); c.beginPath(); c.ellipse(px, py, pr, r * 0.11, 0, 0, Math.PI * 2); c.fill();
+  }
+}
+
+const DV_COL = {
+  rock: ['#5f7f99', '#68798c', '#587a8c', '#7a8896', '#6d7a70'],
+  branch: ['#ff8a3d', '#ff6f4f', '#ffa24a'],
+  stag: ['#c39be8', '#d98fd1', '#a7b8f2'],
+  table: ['#b9c9a3', '#a9c3b8', '#c8c19a'],
+  brain: ['#e8c25a', '#9fd36f', '#e89a6a', '#d6a8e0'],
+  fan: ['#b36bd6', '#d86fb8', '#9b7cf0', '#ff7a8a'],
+  cauli: ['#f6d75a', '#ff9fc0', '#c08ff0', '#7fd3a8', '#ffb36b', '#ff7f9f'],
+  tube: ['#b06bd6', '#ff8a5b', '#f25f8b'],
+  plate: ['#e9dcb8', '#d9c8a0'],
+};
+// один коралл на поверхности камня
+function dvCoral(c, x, y, size) {
+  const t = Math.random();
+  if (t < 0.22) dvBranch(c, x, y, size, dvPick(DV_COL.branch), false);
+  else if (t < 0.38) dvBranch(c, x, y, size * 0.9, dvPick(DV_COL.stag), true);
+  else if (t < 0.5) dvBrain(c, x, y, size * 0.32, dvPick(DV_COL.brain));
+  else if (t < 0.62) dvFan(c, x, y, size * 0.7, dvPick(DV_COL.fan));
+  else if (t < 0.84) dvCauli(c, x, y, size * 0.38, dvPick(DV_COL.cauli));
+  else if (t < 0.93) dvTubes(c, x, y, size * 0.55, dvPick(DV_COL.tube));
+  else dvPlates(c, x, y, size * 0.35, dvPick(DV_COL.plate));
+}
+// большой массив рифа: валуны, на них много кораллов
+function dvMass(dpr) {
+  const w = diveRand(2.3, 2.9), h = diveRand(2.0, 2.5), rx = w * 0.46, ry = h * diveRand(0.36, 0.48);
+  return diveSprite(w, h, dpr, c => {
+    const col = dvPick(DV_COL.rock);
+    dvRock(c, 0, 0, rx, ry, col);
+    dvRock(c, -w * 0.25, 0, w * 0.22, ry * diveRand(0.5, 0.8), col);
+    dvRock(c, w * 0.24, 0, w * 0.22, ry * diveRand(0.6, 0.9), col);
+    const top = x => -ry * Math.sqrt(Math.max(0, 1 - (x / rx) ** 2)) * 0.93;
+    for (let i = 0; i < 9; i++) { const x = diveRand(-0.92, 0.92) * rx; dvCauli(c, x, top(x) * diveRand(0.3, 0.9), diveRand(0.12, 0.22), dvPick(DV_COL.cauli)); }
+    const n = 7 + Math.floor(Math.random() * 4);
+    for (let i = 0; i < n; i++) { const x = (i / (n - 1) * 1.8 - 0.9 + diveRand(-0.06, 0.06)) * rx; dvCoral(c, x, top(x), diveRand(0.45, 0.85)); }
+    if (Math.random() < 0.6) { const x = diveRand(-0.4, 0.4) * rx; dvTable(c, x, top(x), diveRand(0.35, 0.55), diveRand(0.25, 0.45), dvPick(DV_COL.table)); }
+  });
+}
+// грибовидные «столы» на ножках, как на первой картинке
+function dvTableSprite(dpr) {
+  const w = 2.2, h = 2.1;
+  return diveSprite(w, h, dpr, c => {
+    dvRock(c, 0, 0, 0.45, 0.28, dvPick(DV_COL.rock));
+    dvCauli(c, -0.3, -0.05, 0.2, dvPick(DV_COL.cauli));
+    dvCoral(c, 0.35, -0.08, 0.45);
+    dvTable(c, 0, -0.2, diveRand(0.65, 0.95), diveRand(0.8, 1.15), dvPick(DV_COL.table));
+    if (Math.random() < 0.5) dvTable(c, diveRand(-0.5, 0.5), -0.15, diveRand(0.35, 0.5), diveRand(0.35, 0.55), dvPick(DV_COL.table));
+  });
+}
+// небольшая группа: один-два коралла на камне
+function dvCluster(dpr) {
+  const w = 1.4, h = 1.25;
+  return diveSprite(w, h, dpr, c => {
+    dvRock(c, 0, 0, diveRand(0.3, 0.5), diveRand(0.15, 0.28), dvPick(DV_COL.rock));
+    dvCoral(c, diveRand(-0.15, 0.15), -0.12, diveRand(0.7, 1.0));
+    if (Math.random() < 0.7) dvCauli(c, diveRand(-0.3, 0.3), -0.02, diveRand(0.14, 0.24), dvPick(DV_COL.cauli));
+  });
+}
+
+// ---- рыбы (свой рисунок, смотрят вправо, длина тела 1) ----
+function dvFish(c, o) {
+  const { rx, ry } = o;
+  c.fillStyle = o.tail;   // хвост
+  c.beginPath(); c.moveTo(-rx * 0.85, 0); c.lineTo(-rx - 0.16, -ry * 0.9); c.quadraticCurveTo(-rx - 0.06, 0, -rx - 0.16, ry * 0.9); c.closePath(); c.fill();
+  c.fillStyle = o.fin;    // спинной и брюшной плавники
+  c.beginPath(); c.moveTo(-rx * 0.7, -ry * 0.4); c.quadraticCurveTo(-rx * 0.1, -ry * (o.tall ? 1.7 : 1.45), rx * 0.45, -ry * 0.8); c.closePath(); c.fill();
+  c.beginPath(); c.moveTo(-rx * 0.6, ry * 0.4); c.quadraticCurveTo(-rx * 0.1, ry * (o.tall ? 1.5 : 1.3), rx * 0.3, ry * 0.75); c.closePath(); c.fill();
+  const g = c.createLinearGradient(0, -ry, 0, ry);
+  g.addColorStop(0, o.top); g.addColorStop(1, o.bot);
+  c.fillStyle = g; c.beginPath(); c.ellipse(0, 0, rx, ry, 0, 0, Math.PI * 2); c.fill();
+  c.save(); c.beginPath(); c.ellipse(0, 0, rx, ry, 0, 0, Math.PI * 2); c.clip();
+  if (o.belly) { c.fillStyle = o.belly; c.beginPath(); c.ellipse(rx * 0.1, ry * 0.55, rx * 0.8, ry * 0.45, 0, 0, Math.PI * 2); c.fill(); }
+  if (o.stripes) {
+    c.strokeStyle = o.stripes; c.lineWidth = o.sw || 0.035;
+    for (let i = 0; i < o.n; i++) { const sx = -rx * 0.75 + i * rx * 1.4 / (o.n - 1); c.beginPath(); c.moveTo(sx + (o.slant || 0), -ry); c.lineTo(sx - (o.slant || 0), ry); c.stroke(); }
+  }
+  if (o.scales) {
+    c.strokeStyle = o.scales; c.lineWidth = 0.012;
+    for (let yy = -ry; yy < ry; yy += 0.07) for (let xx = -rx; xx < rx * 0.6; xx += 0.08) { c.beginPath(); c.arc(xx + ((yy * 100) % 2 ? 0.04 : 0), yy, 0.04, -1.2, 1.2); c.stroke(); }
+  }
+  if (o.band) { c.fillStyle = o.band; c.fillRect(rx * 0.5, -ry, rx * 0.17, ry * 2); }
+  c.fillStyle = 'rgba(255,255,255,.22)'; c.beginPath(); c.ellipse(rx * 0.05, -ry * 0.45, rx * 0.6, ry * 0.18, 0, 0, Math.PI * 2); c.fill();
+  c.restore();
+  if (o.nose) { c.fillStyle = o.nose; c.beginPath(); c.moveTo(rx * 0.85, -ry * 0.2); c.quadraticCurveTo(rx + 0.12, -ry * 0.05, rx + 0.12, ry * 0.05); c.quadraticCurveTo(rx + 0.06, ry * 0.2, rx * 0.85, ry * 0.25); c.closePath(); c.fill(); }
+  const ex = rx * 0.62, ey = -ry * 0.18, er = Math.max(0.028, ry * 0.16);
+  c.fillStyle = '#fff'; c.beginPath(); c.arc(ex, ey, er, 0, Math.PI * 2); c.fill();
+  c.fillStyle = '#10131f'; c.beginPath(); c.arc(ex + er * 0.2, ey, er * 0.58, 0, Math.PI * 2); c.fill();
+}
+const DV_FISH = {
+  butter: { rx: 0.3, ry: 0.27, tall: true, top: '#ffe24d', bot: '#ffad00', fin: '#ffd21a', tail: '#fff1a0', stripes: 'rgba(60,40,10,.45)', n: 6, slant: 0.06, band: 'rgba(35,28,20,.85)', nose: '#ffcc33' },
+  stripe: { rx: 0.4, ry: 0.17, top: '#ffe640', bot: '#ffbf00', fin: '#ffd400', tail: '#ffd400', stripes: 'rgba(20,20,20,.75)', n: 5, sw: 0.03 },
+  blue:   { rx: 0.38, ry: 0.22, top: '#4f8dff', bot: '#1f3fb0', fin: '#2a4fc8', tail: '#ffd23f', belly: 'rgba(170,210,255,.45)' },
+  parrot: { rx: 0.4, ry: 0.21, top: '#56e3ac', bot: '#1f9e8c', fin: '#ff8fc0', tail: '#ff8fc0', scales: 'rgba(0,60,50,.25)', nose: '#bff5e0' },
+  orange: { rx: 0.35, ry: 0.2, top: '#ffa24a', bot: '#ff5a1f', fin: '#ffd166', tail: '#ffd166', belly: 'rgba(255,230,180,.35)' },
+  silver: { rx: 0.42, ry: 0.12, top: '#eef8ff', bot: '#7fa6c6', fin: '#bcd6ea', tail: '#cfe3f2' },
+};
+function diveFishSprite(kind, dpr) {
+  const L = 60 * dpr, { cv, c } = diveCanvas(L * 1.2, L * 0.9);
+  if (!c || !c.fillRect) return null;
+  c.scale(L, L); c.translate(0.62, 0.45); c.lineJoin = 'round'; c.lineCap = 'round';
+  dvFish(c, DV_FISH[kind]);
+  return { cv, w: 1.2, h: 0.9, ox: 0.62, oy: 0.45 };
+}
+
+function diveBuildArt(dpr) {
+  const A = { dpr, mass: [], table: [], cluster: [], fish: {} };
+  for (let i = 0; i < 5; i++) A.mass.push(dvMass(dpr));
+  for (let i = 0; i < 3; i++) A.table.push(dvTableSprite(dpr));
+  for (let i = 0; i < 8; i++) A.cluster.push(dvCluster(dpr));
+  for (const k in DV_FISH) A.fish[k] = diveFishSprite(k, dpr);
+  for (const k of ['mass', 'table', 'cluster']) A[k] = A[k].filter(Boolean);
+  A.caustic = diveMakeCaustic();
+  return A;
+}
+
+// Солнечные пятна на песке: светлая сетка, повторяется по глубине
+function diveMakeCaustic() {
+  const TW = 600, TH = 300, { cv, c } = diveCanvas(TW, TH * 3);
+  if (!c || !c.fillRect) return null;
+  c.strokeStyle = 'rgba(255,255,236,.8)'; c.lineJoin = 'round';
+  const cell = 30;
+  for (let gy = 0; gy < TH / cell; gy++) for (let gx = -1; gx < TW / cell + 1; gx++) {
+    const px = (gx + diveRand(0.15, 0.85)) * cell, py = (gy + diveRand(0.15, 0.85)) * cell, r = cell * diveRand(0.4, 0.58);
+    const pts = []; for (let i = 0; i < 7; i++) { const a = i / 7 * Math.PI * 2 + diveRand(-0.2, 0.2); pts.push([Math.cos(a) * r * diveRand(0.7, 1.05), Math.sin(a) * r * diveRand(0.7, 1.05)]); }
+    c.lineWidth = diveRand(1.4, 3.4);
+    for (let oy = -TH; oy <= TH * 3; oy += TH) {
+      c.beginPath();
+      for (let i = 0; i <= 7; i++) {
+        const a = pts[i % 7], b = pts[(i + 1) % 7], mx = (a[0] + b[0]) / 2, my = (a[1] + b[1]) / 2;
+        i ? c.quadraticCurveTo(px + a[0], py + oy + a[1], px + mx, py + oy + my) : c.moveTo(px + mx, py + oy + my);
+      }
+      c.stroke();
+    }
+  }
+  return { cv, TW, TH };
+}
+
+// Фон один раз на игру: вода со светом сверху, поверхность, далёкие стены рифа в дымке
+function diveMakeBg(s, dpr) {
+  const W = s.W, H = s.H, cx = s.cx, vy = s.vy;
+  const { cv, c } = diveCanvas(W * dpr, H * dpr);
+  if (!c || !c.fillRect) return null;
+  c.scale(dpr, dpr);
+  let g = c.createLinearGradient(0, 0, 0, H);
+  g.addColorStop(0, '#6fe0f4'); g.addColorStop(0.1, '#27b2e2'); g.addColorStop(0.24, '#1288cc');
+  g.addColorStop(vy / H, '#0f68ad'); g.addColorStop(vy / H + 0.08, '#1d7db8');
+  g.addColorStop(0.62, '#3fa9cc'); g.addColorStop(0.84, '#8fd3d2'); g.addColorStop(1, '#e4dcae');
+  c.fillStyle = g; c.fillRect(0, 0, W, H);
+  // светлая дымка в глубине
+  g = c.createRadialGradient(cx, vy, 4, cx, vy, W * 0.6);
+  g.addColorStop(0, 'rgba(150,225,250,.55)'); g.addColorStop(1, 'rgba(150,225,250,0)');
+  c.fillStyle = g; c.fillRect(0, 0, W, H);
+  // солнце сквозь воду
+  const sx = cx * 0.85;
+  g = c.createRadialGradient(sx, -H * 0.05, 3, sx, -H * 0.05, H * 0.55);
+  g.addColorStop(0, 'rgba(255,255,236,1)'); g.addColorStop(0.18, 'rgba(230,252,255,.6)'); g.addColorStop(1, 'rgba(230,252,255,0)');
+  c.fillStyle = g; c.fillRect(0, 0, W, H);
+  // поверхность воды: светлая рябь сверху
+  for (let j = 0; j < 9; j++) {
+    const y = H * 0.012 + j * H * 0.014; c.strokeStyle = `rgba(235,255,255,${0.5 - j * 0.05})`; c.lineWidth = 1.6 - j * 0.12;
+    c.beginPath();
+    for (let x = -10; x <= W + 10; x += 8) { const yy = y + Math.sin(x * 0.05 + j * 1.7) * 2.4 + Math.sin(x * 0.013 + j) * 3; x > -10 ? c.lineTo(x, yy) : c.moveTo(x, yy); }
+    c.stroke();
+  }
+  // далёкие стены рифа: три слоя с каждой стороны, чем дальше, тем ближе к цвету воды
+  const layers = [['#3d8fbe', 0.16, 0.05], ['#2f7aa9', 0.27, 0.1], ['#25668f', 0.38, 0.16]];
+  layers.forEach(([col, inner, rise], L) => {
+    for (const side of [-1, 1]) {
+      const xin = cx + side * W * inner, xout = cx + side * W * 0.62, n = 26, ridge = [];
+      for (let i = 0; i <= n; i++) {
+        const t = i / n, x = xin + (xout - xin) * t;
+        const base = vy - H * (0.01 + rise * Math.pow(t, 0.75) * 1.6);
+        ridge.push([x, base - Math.abs(Math.sin(t * 9 + L * 2 + side)) * H * 0.025 * (1 + L) - Math.random() * H * 0.01]);
+      }
+      const bot = t => vy + H * (0.015 + L * 0.03) + t * H * (0.05 + L * 0.06);
+      c.fillStyle = col; c.beginPath(); c.moveTo(ridge[0][0], bot(0));
+      for (const [x, y] of ridge) c.lineTo(x, y);
+      c.lineTo(xout, bot(1)); c.closePath(); c.fill();
+      c.strokeStyle = 'rgba(170,225,250,.25)'; c.lineWidth = 1.5;   // свет на гребне
+      c.beginPath(); ridge.forEach(([x, y], i) => i ? c.lineTo(x, y) : c.moveTo(x, y)); c.stroke();
+      // силуэты кораллов и «столов» на гребне
+      for (let i = 2; i < n; i += 2 + Math.floor(Math.random() * 3)) {
+        const [x, y] = ridge[i], r = W * (0.012 + L * 0.008) * diveRand(0.8, 1.6);
+        if (Math.random() < 0.18) {
+          c.fillRect(x - r * 0.14, y - r * 0.7, r * 0.28, r * 0.8);
+          c.beginPath(); c.ellipse(x, y - r * 0.72, r * 1.5, r * 0.26, 0, 0, Math.PI * 2); c.fill();
+        } else for (let b = 0; b < 3; b++) { c.beginPath(); c.arc(x + (b - 1) * r * 0.7, y + Math.abs(b - 1) * r * 0.25, r * (b === 1 ? 1 : 0.7), Math.PI, 0); c.fill(); }
+      }
+      // приглушённые цветные пятна кораллов на ближнем слое
+      if (L === 2) for (let i = 0; i < 22; i++) {
+        const t = Math.random(), x = xin + (xout - xin) * t, yTop = ridge[Math.round(t * n)][1];
+        const y = yTop + Math.random() * (bot(t) - yTop);
+        c.fillStyle = dvPick(['rgba(255,150,120,.16)', 'rgba(220,160,255,.14)', 'rgba(255,220,120,.14)', 'rgba(140,230,190,.12)']);
+        c.beginPath(); c.arc(x, y, W * diveRand(0.006, 0.016), 0, Math.PI * 2); c.fill();
+      }
+      c.fillStyle = col;
+    }
+  });
+  // дымка над стенами у горизонта
+  g = c.createLinearGradient(0, vy - H * 0.12, 0, vy + H * 0.06);
+  g.addColorStop(0, 'rgba(110,190,230,0)'); g.addColorStop(0.7, 'rgba(110,190,230,.35)'); g.addColorStop(1, 'rgba(110,190,230,0)');
+  c.fillStyle = g; c.fillRect(0, vy - H * 0.12, W, H * 0.18);
+  // затемнение по краям, как на глубине
+  g = c.createRadialGradient(cx, H * 0.45, H * 0.25, cx, H * 0.45, H * 0.95);
+  g.addColorStop(0, 'rgba(0,25,60,0)'); g.addColorStop(1, 'rgba(0,22,60,.55)');
+  c.fillStyle = g; c.fillRect(0, 0, W, H);
+  return { cv };
+}
+// мерцающая сетка света у поверхности, рисуется со сдвигом
+function diveMakeSurface(s, dpr) {
+  const W = s.W * 1.3, H = s.H * 0.16, { cv, c } = diveCanvas(W * dpr, H * dpr);
+  if (!c || !c.fillRect) return null;
+  c.scale(dpr, dpr);
+  for (let i = 0; i < 70; i++) {
+    const x = Math.random() * W, y = Math.pow(Math.random(), 1.6) * H, r = diveRand(8, 22) * (1 - y / H * 0.6);
+    c.strokeStyle = `rgba(240,255,255,${0.55 * (1 - y / H)})`; c.lineWidth = diveRand(0.8, 2);
+    c.beginPath(); c.ellipse(x, y, r, r * 0.32, diveRand(-0.2, 0.2), 0, Math.PI * 2); c.stroke();
+  }
+  return { cv, w: W, h: H };
+}
+
+// предметы мира: стены рифа по бокам, мелочь на дне
 function diveDecorItem(z) {
-  const side = Math.random() < 0.5 ? -1 : 1, t = Math.random();
-  const it = { z, ph: Math.random() * 6 };
-  const outer = () => side * diveRand(1.15, 2.7), inner = () => side * diveRand(0.85, 1.6);
-  if (t < 0.2) Object.assign(it, { k: 'coral', X: outer(), c: CORAL_COLORS[Math.floor(Math.random() * CORAL_COLORS.length)], segs: diveCoral(diveRand(0.9, 1.5), 4) });
-  else if (t < 0.32) Object.assign(it, { k: 'brain', X: outer(), r: diveRand(0.3, 0.55), c: ['#e88aa8', '#9fd36f', '#f2b36b', '#b99ae8'][Math.floor(Math.random() * 4)] });
-  else if (t < 0.42) Object.assign(it, { k: 'tube', X: outer(), n: 3 + Math.floor(Math.random() * 3), h: diveRand(0.4, 0.8), c: ['#b06bd6', '#ff8a5b', '#f25f8b'][Math.floor(Math.random() * 3)] });
-  else if (t < 0.52) Object.assign(it, { k: 'anem', X: inner(), r: diveRand(0.18, 0.3), c: ['#ff8fb1', '#ffb36b', '#9be3ff'][Math.floor(Math.random() * 3)] });
-  else if (t < 0.62) Object.assign(it, { k: 'kelp', X: side * diveRand(1.5, 2.8), h: diveRand(1.6, 2.6), c: Math.random() < 0.5 ? '#2f9e5f' : '#4fbf78' });
-  else if (t < 0.7) Object.assign(it, { k: 'fan', X: outer(), r: diveRand(0.35, 0.6), c: ['#ffb26b', '#ff8fa3', '#9fd8ff', '#c792ea'][Math.floor(Math.random() * 4)] });
-  else if (t < 0.84) Object.assign(it, { k: 'star', X: diveRand(-1.8, 1.8), r: diveRand(0.13, 0.22), rot: Math.random() * 6, c: ['#ff7043', '#ff4f6d', '#ffb300', '#a16ee8'][Math.floor(Math.random() * 4)] });
-  else if (t < 0.92) Object.assign(it, { k: 'shell', X: diveRand(-1.6, 1.6), r: diveRand(0.06, 0.1), c: ['#ffe4cf', '#ffd1dc', '#f6e7b0'][Math.floor(Math.random() * 3)] });
-  else Object.assign(it, { k: 'rock', X: inner(), r: diveRand(0.18, 0.35) });
+  const A = DIVE_ART, side = Math.random() < 0.5 ? -1 : 1, t = Math.random(), it = { z, ph: Math.random() * 6, flip: Math.random() < 0.5 };
+  if (A && A.mass.length && t < 0.36) Object.assign(it, { k: 'spr', spr: dvPick(A.mass), X: side * diveRand(1.8, 3.0) });
+  else if (A && A.table.length && t < 0.47) Object.assign(it, { k: 'spr', spr: dvPick(A.table), X: side * diveRand(1.5, 2.7) });
+  else if (A && A.cluster.length && t < 0.64) Object.assign(it, { k: 'spr', spr: dvPick(A.cluster), X: side * diveRand(1.15, 2.4) });
+  else if (t < 0.72) Object.assign(it, { k: 'kelp', X: side * diveRand(1.3, 2.8), h: diveRand(1.6, 2.6), c: Math.random() < 0.5 ? '#2f9e5f' : '#4fbf78' });
+  else if (t < 0.78) Object.assign(it, { k: 'anem', X: side * diveRand(0.9, 1.6), r: diveRand(0.18, 0.3), c: dvPick(['#ff8fb1', '#ffb36b', '#9be3ff']) });
+  else if (t < 0.9) Object.assign(it, { k: 'star', X: diveRand(-1.8, 1.8), r: diveRand(0.13, 0.22), rot: Math.random() * 6, c: dvPick(['#ff7043', '#ff4f6d', '#ffb300', '#a16ee8', '#ff8a3d']) });
+  else Object.assign(it, { k: 'shell', X: diveRand(-1.6, 1.6), r: diveRand(0.06, 0.1), c: dvPick(['#ffe4cf', '#ffd1dc', '#f6e7b0']) });
   return it;
 }
-function diveCoral(len, depth = 3) {
-  const segs = [];
-  (function grow(x, y, a, l, d) {
-    const x2 = x + Math.cos(a) * l, y2 = y + Math.sin(a) * l;
-    segs.push([x, y, x2, y2, Math.max(0.03, 0.11 - d * 0.02), d]);
-    if (d < depth) { grow(x2, y2, a - diveRand(0.25, 0.6), l * 0.72, d + 1); grow(x2, y2, a + diveRand(0.25, 0.6), l * 0.72, d + 1); }
-  })(0, 0, -Math.PI / 2 + diveRand(-0.15, 0.15), len * 0.4, 0);
-  return segs;
-}
-const FISH_COLORS = [['#ff9f43', '#ffd29b'], ['#ffd93d', '#fff1a8'], ['#6c8cff', '#b6c6ff'], ['#ff6b9a', '#ffc0d3'], ['#2ed1b3', '#a6f3e4']];
+// одиночные рыбы
 function diveFishItem(z) {
   const dir = Math.random() < 0.5 ? -1 : 1;
-  return { X: diveRand(-2.4, 2.4), Y: diveRand(-1.3, 1.2), z, v: dir * diveRand(0.15, 0.4), sz: diveRand(0.07, 0.13), ph: Math.random() * 6, c: FISH_COLORS[Math.floor(Math.random() * FISH_COLORS.length)] };
+  return { kind: dvPick(['butter', 'butter', 'blue', 'parrot', 'orange']), X: diveRand(-2.6, 2.6), Y: diveRand(-1.3, 1.1), z, v: dir * diveRand(0.15, 0.4), sz: diveRand(0.24, 0.38), ph: Math.random() * 6 };
+}
+// стая: одинаковые рыбки плывут вместе
+function diveSchoolReset(g, z) {
+  const dir = Math.random() < 0.5 ? -1 : 1;
+  Object.assign(g, { X: -dir * diveRand(2.2, 3.0), Y: diveRand(-1.3, 0.6), z: z ?? DIVE_ZMAX + diveRand(-1, 0.5), v: dir * diveRand(0.25, 0.45), t: 0 });
+  for (const f of g.members) { f.dx = diveRand(-0.55, 0.55); f.dy = diveRand(-0.3, 0.3); f.dz = diveRand(-0.5, 0.5); f.ph = Math.random() * 6; }
+}
+function diveSchool(kind, n, sz, z) {
+  const g = { kind, members: [] };
+  for (let i = 0; i < n; i++) g.members.push({ kind, g, sz: sz * diveRand(0.85, 1.15), X: 0, Y: 0, z: 0, v: 0 });
+  diveSchoolReset(g, z);
+  return g;
 }
 const JELLY_COLORS = ['rgba(255,170,220,.85)', 'rgba(190,160,255,.85)', 'rgba(150,230,255,.85)'];
 function diveJellyItem(z) {
@@ -3491,10 +3830,15 @@ function diveStep(now) {
   sub.pitch += (Math.max(-1, Math.min(1, dY * 3)) - sub.pitch) * Math.min(1, dt * 7);
   sub.prop += dt * 14;
   // мир движется навстречу
-  s.ripple = (s.ripple + v * dt) % 0.8;
+  s.floorZ += v * dt;
   for (const d of s.decor) { d.z -= v * dt; if (d.z < -0.6) Object.assign(d, diveDecorItem(DIVE_ZMAX + diveRand(0.5, 2.5))); }
   for (const m of s.motes) { m.z -= v * dt * 1.15; if (m.z < -0.5) Object.assign(m, diveMote(DIVE_ZMAX + diveRand(0, 1))); }
-  for (const f of s.fish) { f.X += f.v * dt; f.z -= v * dt * 0.35; if (f.z < 1.2 || Math.abs(f.X) > 3) Object.assign(f, f.k === 'jelly' ? diveJellyItem(DIVE_ZMAX + diveRand(0, 1)) : diveFishItem(DIVE_ZMAX + diveRand(0, 1))); }
+  for (const g of s.schools) { g.X += g.v * dt; g.z -= v * dt * 0.35; g.t += dt; if (g.z < 0.9 || Math.abs(g.X) > 3.4) diveSchoolReset(g); }
+  for (const f of s.fish) {
+    if (f.g) { const g = f.g; f.X = g.X + f.dx + Math.sin(g.t * 1.3 + f.ph) * 0.04; f.Y = g.Y + f.dy + Math.sin(g.t * 1.7 + f.ph) * 0.03; f.z = g.z + f.dz; f.v = g.v; continue; }
+    f.X += f.v * dt; f.z -= v * dt * 0.35;
+    if (f.z < 1.0 || Math.abs(f.X) > 3) Object.assign(f, f.k === 'jelly' ? diveJellyItem(DIVE_ZMAX + diveRand(0, 1)) : diveFishItem(DIVE_ZMAX + diveRand(0, 1)));
+  }
   // пузырьки за винтом
   if (Math.random() < dt * 14) s.trail.push({ X: sub.X + diveRand(-0.03, 0.03), Y: sub.Y + diveRand(-0.03, 0.05), z: 0.05, r: diveRand(1.5, 3) });
   for (const b of s.trail) { b.z -= dt * 0.9; b.Y -= dt * 0.25; }
@@ -3521,25 +3865,15 @@ function diveDraw() {
   const W = s.W, H = s.H, now = s.clock;
   c.save();
   if (s.shake > 0.3) c.translate((Math.random() - 0.5) * s.shake, (Math.random() - 0.5) * s.shake);
-  // вода над дном и песчаное дно, уходящее к горизонту
-  c.fillStyle = s.grad ? s.grad.sea : '#1b86b8'; c.fillRect(-12, -12, W + 24, s.vy + 13);
-  c.fillStyle = s.grad ? s.grad.floor : '#5d9fa6'; c.fillRect(-12, s.vy, W + 24, H - s.vy + 12);
-  if (s.grad) { c.fillStyle = s.grad.glow; c.fillRect(0, 0, W, H); }
-  c.fillStyle = 'rgba(150,225,245,.18)'; c.fillRect(0, s.vy - 10, W, 20);
-  // лучи света сверху, сходятся к глубине
-  c.fillStyle = 'rgba(255,255,255,.07)';
-  for (let i = 0; i < 5; i++) {
-    const x = (i + 0.5) * W / 5 + Math.sin(now * 0.35 + i * 1.9) * 18;
-    c.beginPath(); c.moveTo(x - 16, 0); c.lineTo(x + 16, 0); c.lineTo(s.cx + (x - s.cx) * 0.25 + 6, s.vy); c.lineTo(s.cx + (x - s.cx) * 0.25 - 6, s.vy); c.closePath(); c.fill();
+  // фон нарисован заранее: вода, солнце, далёкие стены рифа
+  if (s.bg) c.drawImage(s.bg.cv, 0, 0, W, H); else { c.fillStyle = '#1b86b8'; c.fillRect(0, 0, W, H); }
+  diveDrawCaustics(c, s, now);
+  if (s.surf) {   // мерцание у поверхности
+    c.globalAlpha = 0.6; c.drawImage(s.surf.cv, -W * 0.15 + Math.sin(now * 0.35) * W * 0.06, 0, s.surf.w, s.surf.h);
+    c.globalAlpha = 0.35; c.drawImage(s.surf.cv, -W * 0.12 - Math.sin(now * 0.27 + 1) * W * 0.06, 2, s.surf.w, s.surf.h);
+    c.globalAlpha = 1;
   }
-  // песчаная рябь бежит навстречу
-  c.strokeStyle = 'rgba(255,245,215,.35)'; c.lineWidth = 1;
-  for (let z = DIVE_ZMAX + 2 - s.ripple; z > -0.5; z -= 0.8) {
-    const p = diveP(0, DIVE_FLOOR, z); if (p.y > H + 4) continue;
-    c.globalAlpha = Math.min(0.6, p.k * 0.9);
-    c.beginPath(); c.moveTo(0, p.y); c.lineTo(W, p.y + Math.sin(z * 3) * 2); c.stroke();
-  }
-  c.globalAlpha = 1;
+  diveDrawRays(c, s, now);
   // луч фар: показывает путь слов, которые прилетят в батискаф
   {
     const b = diveBeam(), w0 = DIVE_BEAM_W, w1 = DIVE_BEAM_W * b.kf, h0 = DIVE_BEAM_H, h1 = DIVE_BEAM_H * b.kf;
@@ -3555,8 +3889,10 @@ function diveDraw() {
   const items = [];
   for (const d of s.decor) if (d.z > -0.5) items.push([d.z, 0, d]);
   for (const f of s.fish) items.push([f.z, 1, f]);
-  for (const w of s.words) if (w.z > 0) items.push([w.z, 2, w]);
   items.sort((a, b) => b[0] - a[0]);
+  // слова рисуются после рифа и рыб: так их ничто не закрывает
+  const ws = s.words.filter(w => w.z > 0).sort((a, b) => b.z - a.z);
+  for (const w of ws) items.push([w.z, 2, w]);
   for (const [, kind, o] of items) {
     if (kind === 0) diveDrawDecor(c, o, now);
     else if (kind === 1) (o.k === 'jelly' ? diveDrawJelly : diveDrawFish)(c, o, now);
@@ -3613,12 +3949,56 @@ function diveDrawWord(c, w, now) {
   c.globalAlpha = 1;
 }
 
+// солнечные пятна на песке: полосы текстуры по глубине, бегут навстречу вместе с дном
+function diveDrawCaustics(c, s, now) {
+  const t = DIVE_ART && DIVE_ART.caustic; if (!t) return;
+  const TPU = t.TH / 3;
+  if (!s.cz) {   // границы полос: равный шаг по экрану
+    const k0 = 1 / (1 + (DIVE_ZMAX + 1.5) / DIVE_PERSP), k1 = 1 / (1 - 0.35 / DIVE_PERSP);
+    s.cz = []; for (let i = 0; i <= 34; i++) { const k = k0 + (k1 - k0) * i / 34; s.cz.push(DIVE_PERSP * (1 / k - 1)); }
+  }
+  const zs = s.cz, fl = 0.9 + 0.1 * Math.sin(now * 1.7);
+  for (let pass = 0; pass < 2; pass++) for (let i = 0; i < zs.length - 1; i++) {
+    const z1 = zs[i], z2 = zs[i + 1], p1 = diveP(0, DIVE_FLOOR, z1), p2 = diveP(0, DIVE_FLOOR, z2);
+    if (p1.y > s.H) break;
+    const kk = (p1.k + p2.k) / 2, dw = 6 * s.kx * kk, dx = s.cx - dw / 2 + (pass ? Math.sin(now * 1.1) * 6 * kk : 0);
+    const v1 = (((-(z1 + s.floorZ) * TPU) % t.TH) + t.TH) % t.TH, sh = (z1 - z2) * TPU;
+    c.globalAlpha = (pass ? 0.2 : 0.36) * Math.max(0.1, Math.min(1, (kk - 0.22) / 0.55)) * fl;
+    c.drawImage(t.cv, 0, v1, t.TW, sh, dx, p1.y, dw, p2.y - p1.y);
+  }
+  c.globalAlpha = 1;
+}
+// лучи солнца сверху: медленно качаются
+function diveDrawRays(c, s, now) {
+  if (!s.rayGrad) return;
+  c.fillStyle = s.rayGrad;
+  const sx = s.cx * 0.85;
+  for (let i = 0; i < 7; i++) {
+    const off = (i - 3) * s.W * 0.1 + Math.sin(now * 0.22 + i * 1.7) * s.W * 0.025;
+    const len = s.H * (0.7 + 0.12 * Math.sin(i * 2.3)), w0 = s.W * (0.012 + 0.008 * (i % 3)), w1 = w0 * 5;
+    const x0 = sx + off * 0.3, x1 = sx + off * 1.6 + Math.sin(now * 0.3 + i) * s.W * 0.02;
+    c.globalAlpha = 0.45 + 0.3 * Math.sin(now * 0.5 + i * 2.1);
+    c.beginPath(); c.moveTo(x0 - w0, 0); c.lineTo(x0 + w0, 0); c.lineTo(x1 + w1, len); c.lineTo(x1 - w1, len); c.closePath(); c.fill();
+  }
+  c.globalAlpha = 1;
+}
+
 function diveDrawDecor(c, d, now) {
   const s = dive, p = diveP(d.X, DIVE_FLOOR, d.z), k = p.k, u = s.ky * k;   // u — пикселей на единицу мира
-  if (p.y > s.H + 160 || p.x < -260 || p.x > s.W + 260) return;
-  c.globalAlpha = diveFog(k) * Math.max(0, Math.min(1, (d.z + 0.2) / 0.8));   // вдали тонет в синеве, близкое плавно исчезает
-  if (c.globalAlpha <= 0.01) { c.globalAlpha = 1; return; }
+  if (p.y > s.H + 200) return;
+  const a = Math.min(1, diveFog(k) * 1.3) * Math.max(0, Math.min(1, (d.z + 0.25) / 0.8));   // вдали тонет в синеве, близкое плавно исчезает
+  if (a <= 0.01) return;
   const x = p.x, y = p.y;
+  if (d.k === 'spr') {
+    const sp = d.spr, dw = sp.w * u, dh = sp.h * u;
+    if (x + dw / 2 < 0 || x - dw / 2 > s.W) return;
+    c.globalAlpha = a;
+    if (d.flip) { c.save(); c.translate(x, 0); c.scale(-1, 1); c.drawImage(sp.cv, -dw / 2, y - dh + u * 0.04, dw, dh); c.restore(); }
+    else c.drawImage(sp.cv, x - dw / 2, y - dh + u * 0.04, dw, dh);
+    c.globalAlpha = 1; return;
+  }
+  if (x < -200 || x > s.W + 200) return;
+  c.globalAlpha = a;
   if (d.k === 'kelp') {
     c.strokeStyle = d.c; c.lineWidth = Math.max(1.5, 0.1 * u); c.lineCap = 'round';
     for (let j = -1; j <= 1; j++) {
@@ -3626,71 +4006,30 @@ function diveDrawDecor(c, d, now) {
       c.beginPath(); c.moveTo(x + j * 0.08 * u, y);
       c.bezierCurveTo(x + j * 0.08 * u + sw, y - h * 0.35, x + j * 0.1 * u - sw, y - h * 0.7, x + j * 0.12 * u + sw * 1.4, y - h); c.stroke();
     }
-  } else if (d.k === 'coral') {
-    c.strokeStyle = d.c; c.lineCap = 'round';
-    for (const [x1, y1, x2, y2, lw] of d.segs) { c.lineWidth = Math.max(1, lw * u); c.beginPath(); c.moveTo(x + x1 * u, y + y1 * u); c.lineTo(x + x2 * u, y + y2 * u); c.stroke(); }
-    c.fillStyle = 'rgba(255,255,255,.55)';   // светлые кончики веток
-    for (const [, , x2, y2, lw, dd] of d.segs) if (dd === 4) { c.beginPath(); c.arc(x + x2 * u, y + y2 * u, Math.max(0.8, lw * u * 0.6), 0, Math.PI * 2); c.fill(); }
-  } else if (d.k === 'brain') {
-    const r = d.r * u;
-    c.fillStyle = d.c; c.beginPath();
-    if (c.ellipse) c.ellipse(x, y, r * 1.2, r, 0, Math.PI, 0); else c.arc(x, y, r, Math.PI, 0);
-    c.closePath(); c.fill();
-    c.strokeStyle = 'rgba(0,0,0,.18)'; c.lineWidth = Math.max(1, r * 0.06);
-    for (let i = 1; i <= 3; i++) {
-      c.beginPath();
-      for (let a = 0; a <= 16; a++) { const t = a / 16, ax = x - r * 1.1 * (1 - i * 0.18) + t * 2.2 * r * (1 - i * 0.18); const ay = y - r * (0.25 + i * 0.22) + Math.sin(t * 14 + i) * r * 0.06; a ? c.lineTo(ax, ay) : c.moveTo(ax, ay); }
-      c.stroke();
-    }
-    c.fillStyle = 'rgba(255,255,255,.18)'; c.beginPath();
-    if (c.ellipse) c.ellipse(x - r * 0.35, y - r * 0.7, r * 0.35, r * 0.15, -0.3, 0, Math.PI * 2); else c.arc(x - r * 0.35, y - r * 0.7, r * 0.2, 0, Math.PI * 2);
-    c.fill();
-  } else if (d.k === 'tube') {
-    const w = 0.09 * u;
-    for (let i = 0; i < d.n; i++) {
-      const tx = x + (i - (d.n - 1) / 2) * w * 1.15, th = d.h * u * (0.6 + ((i * 37) % 10) / 25);
-      c.fillStyle = d.c; shootRound(c, tx - w / 2, y - th, w, th, w / 2); c.fill();
-      c.fillStyle = 'rgba(40,0,40,.45)'; c.beginPath();
-      if (c.ellipse) c.ellipse(tx, y - th + w * 0.25, w * 0.32, w * 0.16, 0, 0, Math.PI * 2); else c.arc(tx, y - th + w * 0.25, w * 0.25, 0, Math.PI * 2);
-      c.fill();
-    }
   } else if (d.k === 'anem') {
     const r = d.r * u;
     c.strokeStyle = d.c; c.lineCap = 'round'; c.lineWidth = Math.max(1, r * 0.13);
     for (let i = 0; i < 9; i++) {
-      const a = -Math.PI + (i + 0.5) * Math.PI / 9, sw = Math.sin(now * 2 + d.ph + i) * r * 0.25;
+      const an = -Math.PI + (i + 0.5) * Math.PI / 9, sw = Math.sin(now * 2 + d.ph + i) * r * 0.25;
       c.beginPath(); c.moveTo(x, y - r * 0.3);
-      c.quadraticCurveTo(x + Math.cos(a) * r * 0.6 + sw, y - r * 0.3 + Math.sin(a) * r * 0.8, x + Math.cos(a) * r + sw * 1.4, y - r * 0.3 + Math.sin(a) * r * 1.3); c.stroke();
+      c.quadraticCurveTo(x + Math.cos(an) * r * 0.6 + sw, y - r * 0.3 + Math.sin(an) * r * 0.8, x + Math.cos(an) * r + sw * 1.4, y - r * 0.3 + Math.sin(an) * r * 1.3); c.stroke();
     }
-    c.fillStyle = '#7a3b6b'; c.beginPath(); if (c.ellipse) c.ellipse(x, y - r * 0.15, r * 0.45, r * 0.25, 0, 0, Math.PI * 2); else c.arc(x, y - r * 0.15, r * 0.35, 0, Math.PI * 2); c.fill();
-  } else if (d.k === 'fan') {
-    const r = d.r * u;
-    c.fillStyle = d.c; c.beginPath(); c.moveTo(x, y); c.arc(x, y, r, Math.PI * 1.1, Math.PI * 1.9); c.closePath(); c.fill();
-    c.strokeStyle = 'rgba(255,255,255,.4)'; c.lineWidth = Math.max(1, r * 0.03);
-    for (let a = 1.18; a < 1.9; a += 0.12) { c.beginPath(); c.moveTo(x, y); c.lineTo(x + Math.cos(a * Math.PI) * r, y + Math.sin(a * Math.PI) * r); c.stroke(); }
+    c.fillStyle = '#7a3b6b'; c.beginPath(); c.ellipse(x, y - r * 0.15, r * 0.45, r * 0.25, 0, 0, Math.PI * 2); c.fill();
   } else if (d.k === 'star') {
     // морская звезда лежит на песке: сплюснута по перспективе
     const r = d.r * u;
     c.save(); c.translate(x, y); c.scale(1, 0.55); c.rotate(d.rot);
     c.fillStyle = d.c; c.beginPath();
-    for (let i = 0; i < 10; i++) { const a = i * Math.PI / 5 - Math.PI / 2, rr = i % 2 ? r * 0.42 : r; i ? c.lineTo(Math.cos(a) * rr, Math.sin(a) * rr) : c.moveTo(Math.cos(a) * rr, Math.sin(a) * rr); }
+    for (let i = 0; i < 10; i++) { const an = i * Math.PI / 5 - Math.PI / 2, rr = i % 2 ? r * 0.42 : r; i ? c.lineTo(Math.cos(an) * rr, Math.sin(an) * rr) : c.moveTo(Math.cos(an) * rr, Math.sin(an) * rr); }
     c.closePath(); c.fill();
     c.fillStyle = 'rgba(255,255,255,.55)';
-    for (let i = 0; i < 5; i++) { const a = i * Math.PI * 2 / 5 - Math.PI / 2; c.beginPath(); c.arc(Math.cos(a) * r * 0.45, Math.sin(a) * r * 0.45, Math.max(0.6, r * 0.07), 0, Math.PI * 2); c.fill(); }
+    for (let i = 0; i < 5; i++) { const an = i * Math.PI * 2 / 5 - Math.PI / 2; c.beginPath(); c.arc(Math.cos(an) * r * 0.45, Math.sin(an) * r * 0.45, Math.max(0.6, r * 0.07), 0, Math.PI * 2); c.fill(); }
     c.restore();
-  } else if (d.k === 'shell') {
+  } else {
     const r = d.r * u;
     c.fillStyle = d.c; c.beginPath(); c.moveTo(x, y); c.arc(x, y, r, Math.PI * 1.05, Math.PI * 1.95); c.closePath(); c.fill();
     c.strokeStyle = 'rgba(160,100,80,.45)'; c.lineWidth = 1;
-    for (let a = 1.15; a < 1.9; a += 0.15) { c.beginPath(); c.moveTo(x, y); c.lineTo(x + Math.cos(a * Math.PI) * r, y + Math.sin(a * Math.PI) * r); c.stroke(); }
-  } else {
-    const r = d.r * u;
-    c.fillStyle = '#6f7d94'; c.beginPath();
-    if (c.ellipse) c.ellipse(x, y, r * 1.3, r * 0.8, 0, Math.PI, 0); else c.arc(x, y, r, Math.PI, 0);
-    c.closePath(); c.fill();
-    c.fillStyle = 'rgba(80,160,90,.6)'; c.beginPath();
-    if (c.ellipse) c.ellipse(x - r * 0.2, y - r * 0.65, r * 0.7, r * 0.2, 0, Math.PI, 0); else c.arc(x, y - r * 0.6, r * 0.4, Math.PI, 0);
-    c.fill();
+    for (let an = 1.15; an < 1.9; an += 0.15) { c.beginPath(); c.moveTo(x, y); c.lineTo(x + Math.cos(an * Math.PI) * r, y + Math.sin(an * Math.PI) * r); c.stroke(); }
   }
   c.globalAlpha = 1;
 }
@@ -3714,16 +4053,13 @@ function diveDrawJelly(c, f, now) {
 }
 
 function diveDrawFish(c, f, now) {
-  const s = dive, p = diveP(f.X, f.Y + Math.sin(now * 2 + f.ph) * 0.04, f.z), u = s.ky * p.k * f.sz / 10;
-  if (p.x < -40 || p.x > s.W + 40) return;
-  const dir = f.v > 0 ? 1 : -1, wag = Math.sin(now * 8 + f.ph) * 0.25;
-  c.save(); c.translate(p.x, p.y); c.scale(dir * u, u); c.globalAlpha = Math.max(0.15, diveFog(p.k)) * 0.95;
-  c.fillStyle = f.c[0];
-  c.beginPath(); c.moveTo(-12, 0); c.lineTo(-22, -8 + wag * 10); c.lineTo(-22, 8 + wag * 10); c.closePath(); c.fill();
-  c.beginPath(); if (c.ellipse) c.ellipse(0, 0, 14, 8, 0, 0, Math.PI * 2); else c.arc(0, 0, 10, 0, Math.PI * 2); c.fill();
-  c.fillStyle = f.c[1]; c.beginPath(); if (c.ellipse) c.ellipse(2, 2, 9, 4, 0, 0, Math.PI * 2); else c.arc(2, 2, 5, 0, Math.PI * 2); c.fill();
-  c.fillStyle = '#fff'; c.beginPath(); c.arc(7, -2, 2.6, 0, Math.PI * 2); c.fill();
-  c.fillStyle = '#1b1b2f'; c.beginPath(); c.arc(7.6, -2, 1.3, 0, Math.PI * 2); c.fill();
+  const s = dive, sp = DIVE_ART && DIVE_ART.fish[f.kind]; if (!sp) return;
+  const p = diveP(f.X, f.Y + Math.sin(now * 2 + f.ph) * 0.03, f.z), L = s.ky * p.k * f.sz;
+  if (L < 1.5 || p.x < -L * 2 || p.x > s.W + L * 2) return;
+  const dir = f.v > 0 ? 1 : -1, wag = 1 + Math.sin(now * 9 + f.ph) * 0.05;
+  c.globalAlpha = Math.max(0.12, diveFog(p.k)) * Math.max(0, Math.min(1, (f.z - 0.1) / 0.6));
+  c.save(); c.translate(p.x, p.y); c.scale(dir * wag, 1); c.rotate(Math.sin(now * 1.3 + f.ph) * 0.06);
+  c.drawImage(sp.cv, -sp.ox * L, -sp.oy * L, sp.w * L, sp.h * L);
   c.restore(); c.globalAlpha = 1;
 }
 
