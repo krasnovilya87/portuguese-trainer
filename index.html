@@ -232,6 +232,13 @@
   .rush-stats span { color: var(--muted); font-size: 13px; }
   .rush-missed { text-align: left; display: flex; flex-direction: column; gap: 4px; }
   .rush-miss { font-size: 15px; }
+  .rush-what { text-align: center; }
+  .shoot-cv { display: block; width: 100%; border-radius: 18px; background: var(--surface); border: 1px solid var(--line); touch-action: none; user-select: none; -webkit-user-select: none; }
+  .shoot-time { color: var(--muted); font-variant-numeric: tabular-nums; }
+  .shoot-task { text-align: center; font-size: 18px; }
+  .shoot-task b { color: var(--accent); font-size: 21px; }
+  .shoot-ctl { display: grid; grid-template-columns: 1fr 2fr 1fr; gap: 10px; touch-action: manipulation; user-select: none; -webkit-user-select: none; }
+  .shoot-ctl button { min-height: 58px; font-size: 20px; border-radius: 16px; }
   .scn-list { display: flex; flex-direction: column; gap: 10px; }
   .scn-row { display: flex; gap: 8px; align-items: stretch; }
   .scn { flex: 1; text-align: left; display: flex; flex-direction: column; gap: 2px; padding: 12px 14px; }
@@ -489,7 +496,7 @@
     <button class="menu-btn" id="goTest" data-ico="🧠">Тест</button>
     <button class="menu-btn" id="goAdd" data-ico="➕">Добавить</button>
     <button class="menu-btn hidden" id="goSync" data-ico="☁️">Включить синхронизацию</button>
-    <div class="ver">версия 2026-12-29b</div>
+    <div class="ver">версия 2026-12-29c</div>
   </div>
 
   <!-- Режим «Игра» внутри темы: Word Rush по словам, которые учишь -->
@@ -2551,24 +2558,33 @@ function rushMenu() {
   const best = store.get(rushBestKey(), 0);
   const what = allLearned ? `Все слова темы выучены, поэтому играем всеми (${list.length}).`
     : selected.size ? `Слова, которые ты учишь: ${list.length}.` : `Ничего не выбрано для изучения, поэтому играем всеми невыученными: ${list.length}.`;
-  $('rushBody').innerHTML = `<div class="rush-card rush-intro">
+  const bestSh = store.get(shootBestKey(), 0);
+  $('rushBody').innerHTML = `<div class="dlg-ru rush-what">${esc(what)}${list.length && list.length < 4 ? ' Слов мало, поэтому они будут повторяться.' : ''}</div>
+    <div class="rush-card rush-intro">
       <div class="rush-big">⚡ Word Rush</div>
       <div class="dlg-ru">Появляется слово по-португальски. Выбери перевод за 3 секунды. Правильные ответы подряд дают комбо, ошибка его сбрасывает. После трёх ошибок игра заканчивается.</div>
-      <div class="dlg-ru">${esc(what)}${list.length < 4 ? ' Слов мало, поэтому они будут повторяться.' : ''}</div>
       ${best ? `<div class="dlg-ru">Рекорд в этой теме: <b>${best}</b></div>` : ''}
-      ${list.length ? '<button class="primary" data-rush="start">Начать</button>' : '<div class="dlg-ru">В этой теме нет слов для игры.</div>'}
+      ${list.length ? '<button class="primary" data-rush="start">Играть</button>' : '<div class="dlg-ru">В этой теме нет слов для игры.</div>'}
+    </div>
+    <div class="rush-card rush-intro">
+      <div class="rush-big">🎯 Word Shooter</div>
+      <div class="dlg-ru">Сверху падают слова по-португальски, внизу задание по-русски. Попади в нужное слово: тапни по нему или подъедь танком и нажми «Огонь». Раунд 75 секунд, три жизни.</div>
+      ${bestSh ? `<div class="dlg-ru">Рекорд в этой теме: <b>${bestSh}</b></div>` : ''}
+      ${list.length ? '<button class="primary" data-shoot="start">Играть</button>' : ''}
     </div>`;
 }
 
 function rushStart() {
   const pool = rushWords().list;
   if (!pool.length) return;
+  shootStop();
   rush = { pool, others: rushDistractors(), order: rushShuffle(pool.slice()), i: 0, score: 0, combo: 0, maxCombo: 0, lives: RUSH_LIVES, right: 0, missed: [], timer: null, locked: false, mute: store.get('pt-rush-mute', false) };
   rushNext();
 }
 
 function rushStop() {
   if (rush) { clearTimeout(rush.timer); rush.timer = null; }
+  if (typeof shootStop === 'function') shootStop();
   stopClip();
 }
 
@@ -2640,7 +2656,7 @@ function rushOver() {
       ${record ? '' : `<div class="dlg-ru">Рекорд: <b>${best}</b></div>`}
       ${rush.missed.length ? `<div class="rush-missed"><div class="dlg-who">Ошибки</div>${rush.missed.map(m => `<div class="rush-miss"><b>${esc(m.front)}</b> <button class="spk" data-rush="say" data-src="${esc(clipFor(m, 'f') || '')}" data-text="${esc(m.front)}">🔊</button> — ${esc(m.tr)}</div>`).join('')}</div>` : ''}
       <button class="primary" data-rush="start">Ещё раз</button>
-      <button data-rush="menu">Назад к правилам</button>
+      <button data-rush="menu">К играм</button>
     </div>`;
 }
 
@@ -2654,9 +2670,306 @@ $('rushBody').addEventListener('click', e => {
   else if (act === 'mute') { rush.mute = !rush.mute; store.set('pt-rush-mute', rush.mute); b.textContent = rush.mute ? '🔇' : '🔊'; if (rush.mute) stopClip(); }
   else if (act === 'say') playClip(b.dataset.src || null, b.dataset.text);
 });
+// ===== Word Shooter (прототип) =====
+// Внизу едет танк, сверху падают португальские слова, под полем задание по-русски. Нужно попасть
+// в слово с этим переводом: тап по слову (танк наводит башню и стреляет) или кнопка «Огонь»
+// (выстрел вверх из того места, где стоит танк; двигать танк — кнопками ◀ ▶ или тапом по пустому полю).
+// Слова летят по своим дорожкам, поэтому не налезают друг на друга. Попал верно — очки и комбо
+// (×2 с 3 подряд, ×3 с 6, ×5 с 10), на секунду перевод и голос Antonio. Попал не туда или пропустил
+// нужное слово — минус жизнь и комбо с нуля. Жизней три, раунд 75 секунд. Слова — те же, что в Word Rush.
+const SHOOT_TIME = 75, SHOOT_LIVES = 3;
+var shoot = null;
+
+const shootMult = combo => (combo >= 10 ? 5 : combo >= 6 ? 3 : combo >= 3 ? 2 : 1);
+const shootBestKey = () => 'pt-shoot-best-' + curDeck.id;
+const cssVar = (n, d) => (getComputedStyle(document.documentElement).getPropertyValue(n) || '').trim() || d;
+
+function shootStart() {
+  const pool = rushWords().list;
+  if (!pool.length) return;
+  rushStop();
+  const others = rushDistractors().filter(c => c.front);
+  $('rushBody').innerHTML = `<div class="rush-hud shoot-hud">
+      <span id="shLives"></span><span id="shCombo" class="rush-combo"></span><span><b id="shScore">0</b></span>
+      <span id="shTime" class="shoot-time"></span>
+      <button class="mini" data-shoot="mute">${store.get('pt-rush-mute', false) ? '🔇' : '🔊'}</button>
+    </div>
+    <canvas id="shootCv" class="shoot-cv"></canvas>
+    <div class="shoot-task">Попади в слово: <b id="shTask"></b></div>
+    <div class="shoot-ctl"><button data-shoot="left" aria-label="Влево">◀</button><button class="primary" data-shoot="fire">🔥 Огонь</button><button data-shoot="right" aria-label="Вправо">▶</button></div>`;
+  const cv = $('shootCv');
+  const W = Math.max(280, Math.floor($('rushBody').clientWidth || 340));
+  const H = Math.round(Math.max(300, Math.min(window.innerHeight * 0.55, 520)));
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  cv.width = W * dpr; cv.height = H * dpr; cv.style.width = W + 'px'; cv.style.height = H + 'px';
+  const ctx = cv.getContext('2d');
+  if (ctx && ctx.setTransform) ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  const lanes = W < 420 ? 3 : 4;
+  shoot = {
+    pool, others, ctx, W, H, lanes, laneW: W / lanes, groundY: H - 46,
+    words: [], bullets: [], floats: [], tank: { x: W / 2, tx: W / 2, angle: -Math.PI / 2, dir: 0 },
+    task: null, lastTask: null, score: 0, combo: 0, maxCombo: 0, lives: SHOOT_LIVES, hits: 0, missed: [],
+    time: SHOOT_TIME, raf: 0, last: 0, spawnIn: 0, over: false, mute: store.get('pt-rush-mute', false),
+    colors: { ink: cssVar('--ink', '#1c1b18'), surface: cssVar('--surface', '#fffdf9'), line: cssVar('--line', '#e7e2d6'), accent: cssVar('--accent', '#0f7a52'), muted: cssVar('--muted', '#7d786c') },
+  };
+  shootNewTask();
+  shootHud();
+  shoot.last = performance.now();
+  shoot.raf = requestAnimationFrame(shootFrame);
+}
+
+function shootStop() {
+  if (!shoot) return;
+  cancelAnimationFrame(shoot.raf);
+  shoot.over = true;
+}
+
+function shootNewTask() {
+  const s = shoot;
+  let c = s.pool[Math.floor(Math.random() * s.pool.length)];
+  if (s.pool.length > 1) for (let i = 0; i < 5 && s.lastTask && normKey(c.front) === normKey(s.lastTask.front); i++) c = s.pool[Math.floor(Math.random() * s.pool.length)];
+  s.task = c; s.lastTask = c;
+  // если такое слово уже падает, оно и становится целью
+  s.words.forEach(w => { w.target = normKey(w.card.front) === normKey(c.front); });
+  const t = $('shTask'); if (t) t.textContent = c.tr;
+}
+
+// Размер шрифта, чтобы слово влезло в свою дорожку
+function shootFit(text) {
+  const s = shoot, max = s.laneW - 14;
+  let size = 19;
+  if (s.ctx.measureText) {
+    for (; size > 10; size--) { s.ctx.font = `600 ${size}px system-ui, sans-serif`; if (s.ctx.measureText(text).width <= max - 12) break; }
+  }
+  return size;
+}
+
+function shootSpawn() {
+  const s = shoot;
+  // свободная дорожка: в ней нет слова, которое ещё близко к верху
+  const free = [];
+  for (let l = 0; l < s.lanes; l++) if (!s.words.some(w => w.lane === l && w.y < s.H * 0.38)) free.push(l);
+  if (!free.length) return false;
+  const lane = free[Math.floor(Math.random() * free.length)];
+  const hasTarget = s.words.some(w => w.target);
+  let card;
+  if (!hasTarget || Math.random() < 0.3) card = s.task;
+  else {
+    const onScreen = new Set(s.words.map(w => normKey(w.card.front)));
+    const cands = s.others.filter(c => normKey(c.front) !== normKey(s.task.front) && !onScreen.has(normKey(c.front)));
+    card = cands.length ? cands[Math.floor(Math.random() * cands.length)] : s.task;
+  }
+  if (hasTarget && card === s.task && s.words.some(w => w.target)) {
+    // вторая копия цели на экране не нужна
+    const cands = s.others.filter(c => normKey(c.front) !== normKey(s.task.front));
+    if (cands.length) card = cands[Math.floor(Math.random() * cands.length)];
+  }
+  const size = shootFit(card.front);
+  const elapsed = SHOOT_TIME - s.time;
+  const speed = (s.H / 9) * (0.8 + Math.random() * 0.45) * (1 + elapsed / SHOOT_TIME * 0.6);
+  s.words.push({ card, target: normKey(card.front) === normKey(s.task.front), lane, x: (lane + 0.5) * s.laneW, y: -20, speed, size, w: s.laneW - 14, h: size + 18 });
+  return true;
+}
+
+function shootFire(tx, ty) {
+  const s = shoot;
+  if (!s || s.over || s.bullets.length >= 3) return;
+  const ox = s.tank.x, oy = s.groundY - 6;
+  let ang = -Math.PI / 2;
+  if (tx !== undefined) ang = Math.atan2(ty - oy, tx - ox);
+  ang = Math.max(-Math.PI + 0.25, Math.min(-0.25, ang));
+  s.tank.angle = ang;
+  const v = 900;
+  s.bullets.push({ x: ox + Math.cos(ang) * 26, y: oy + Math.sin(ang) * 26, vx: Math.cos(ang) * v, vy: Math.sin(ang) * v });
+}
+
+function shootHit(w) {
+  const s = shoot;
+  s.words.splice(s.words.indexOf(w), 1);
+  if (w.target) {
+    s.combo++; s.hits++; s.maxCombo = Math.max(s.maxCombo, s.combo);
+    s.score += 10 * shootMult(s.combo);
+    s.floats.push({ text: `${w.card.front} — ${w.card.tr}`, x: w.x, y: w.y, t: 1.2, good: true });
+    if (!s.mute) playClip(clipFor(w.card, 'f'), w.card.front);
+    shootNewTask();
+  } else {
+    shootLose(w.card);
+    s.floats.push({ text: `${w.card.front} — ${w.card.tr}`, x: w.x, y: w.y, t: 1.4, good: false });
+  }
+  shootHud();
+}
+
+function shootLose(card) {
+  const s = shoot;
+  s.combo = 0; s.lives--;
+  if (card && !s.missed.some(m => normKey(m.front) === normKey(card.front))) s.missed.push(card);
+  if (navigator.vibrate) try { navigator.vibrate(60); } catch (e) {}
+}
+
+function shootHud() {
+  const s = shoot;
+  if (!s) return;
+  const m = shootMult(s.combo);
+  const set = (id, v) => { const el = $(id); if (el) el.innerHTML = v; };
+  set('shLives', '❤️'.repeat(Math.max(0, s.lives)) + '🤍'.repeat(SHOOT_LIVES - Math.max(0, s.lives)));
+  set('shCombo', s.combo ? `🔥 ${s.combo}${m > 1 ? ` · ×${m}` : ''}` : 'Комбо 0');
+  const c = $('shCombo'); if (c) c.classList.toggle('on', s.combo > 0);
+  set('shScore', String(s.score));
+  set('shTime', `⏱ ${Math.ceil(s.time)}`);
+}
+
+function shootFrame(now) {
+  const s = shoot;
+  if (!s || s.over) return;
+  const dt = Math.min(0.05, (now - s.last) / 1000);
+  s.last = now;
+  const prevSec = Math.ceil(s.time);
+  s.time -= dt;
+  // танк едет к цели (тап по полю) или от кнопок ◀ ▶
+  const tank = s.tank;
+  if (tank.dir) tank.tx = Math.max(30, Math.min(s.W - 30, tank.x + tank.dir * 260 * dt * 4));
+  const dx = tank.tx - tank.x;
+  tank.x += Math.sign(dx) * Math.min(Math.abs(dx), 380 * dt);
+  // появление слов
+  s.spawnIn -= dt;
+  if (s.spawnIn <= 0 && s.words.length < s.lanes + 1) { if (shootSpawn()) s.spawnIn = 0.9 + Math.random() * 0.8; else s.spawnIn = 0.2; }
+  if (!s.words.some(w => w.target)) s.spawnIn = Math.min(s.spawnIn, 0.15);
+  // падение
+  for (const w of s.words.slice()) {
+    w.y += w.speed * dt;
+    if (w.y + w.h / 2 >= s.groundY - 4) {
+      s.words.splice(s.words.indexOf(w), 1);
+      if (w.target) {
+        shootLose(w.card);
+        s.floats.push({ text: `${w.card.front} — ${w.card.tr}`, x: w.x, y: s.groundY - 30, t: 1.6, good: false });
+        shootNewTask();
+        shootHud();
+      }
+    }
+  }
+  // пули
+  for (const b of s.bullets.slice()) {
+    b.x += b.vx * dt; b.y += b.vy * dt;
+    const hit = s.words.find(w => Math.abs(b.x - w.x) <= w.w / 2 && Math.abs(b.y - w.y) <= w.h / 2);
+    if (hit) { s.bullets.splice(s.bullets.indexOf(b), 1); shootHit(hit); continue; }
+    if (b.y < -10 || b.x < -10 || b.x > s.W + 10) s.bullets.splice(s.bullets.indexOf(b), 1);
+  }
+  for (const f of s.floats.slice()) { f.t -= dt; f.y -= 22 * dt; if (f.t <= 0) s.floats.splice(s.floats.indexOf(f), 1); }
+  if (Math.ceil(s.time) !== prevSec) shootHud();
+  shootDraw();
+  if (s.lives <= 0 || s.time <= 0) return shootOver();
+  s.raf = requestAnimationFrame(shootFrame);
+}
+
+function shootDraw() {
+  const s = shoot, c = s.ctx, col = s.colors;
+  if (!c.fillRect) return;
+  c.clearRect(0, 0, s.W, s.H);
+  // дорожки
+  c.strokeStyle = col.line; c.lineWidth = 1;
+  for (let l = 1; l < s.lanes; l++) { c.beginPath(); c.moveTo(l * s.laneW, 0); c.lineTo(l * s.laneW, s.groundY); c.stroke(); }
+  // земля
+  c.fillStyle = col.line; c.fillRect(0, s.groundY + 14, s.W, s.H - s.groundY - 14);
+  // слова
+  for (const w of s.words) {
+    const x = w.x - w.w / 2, y = w.y - w.h / 2;
+    c.fillStyle = col.surface; c.strokeStyle = col.accent; c.lineWidth = 2;
+    shootRound(c, x, y, w.w, w.h, 12); c.fill(); c.stroke();
+    c.fillStyle = col.ink; c.font = `600 ${w.size}px system-ui, sans-serif`; c.textAlign = 'center'; c.textBaseline = 'middle';
+    c.fillText(w.card.front, w.x, w.y + 1);
+  }
+  // пули
+  c.fillStyle = '#e0742a';
+  for (const b of s.bullets) { c.beginPath(); c.arc(b.x, b.y, 4, 0, Math.PI * 2); c.fill(); }
+  // танк: корпус, гусеницы, башня и ствол
+  const t = s.tank, gy = s.groundY;
+  c.fillStyle = col.muted; shootRound(c, t.x - 30, gy + 4, 60, 12, 6); c.fill();
+  c.fillStyle = col.accent; shootRound(c, t.x - 26, gy - 10, 52, 16, 5); c.fill();
+  c.strokeStyle = col.accent; c.lineWidth = 6; c.lineCap = 'round';
+  c.beginPath(); c.moveTo(t.x, gy - 8); c.lineTo(t.x + Math.cos(t.angle) * 26, gy - 8 + Math.sin(t.angle) * 26); c.stroke();
+  c.fillStyle = col.accent; c.beginPath(); c.arc(t.x, gy - 8, 11, 0, Math.PI * 2); c.fill();
+  // перевод после попадания
+  for (const f of s.floats) {
+    c.globalAlpha = Math.max(0, Math.min(1, f.t * 1.5));
+    c.font = '700 15px system-ui, sans-serif'; c.textAlign = 'center';
+    const tw = (c.measureText ? c.measureText(f.text).width : 100) + 16;
+    const fx = Math.max(tw / 2 + 4, Math.min(s.W - tw / 2 - 4, f.x));
+    c.fillStyle = f.good ? '#3aa76d' : '#e0574f'; shootRound(c, fx - tw / 2, f.y - 14, tw, 28, 10); c.fill();
+    c.fillStyle = '#fff'; c.fillText(f.text, fx, f.y);
+    c.globalAlpha = 1;
+  }
+}
+
+function shootRound(c, x, y, w, h, r) {
+  c.beginPath();
+  c.moveTo(x + r, y); c.lineTo(x + w - r, y); c.quadraticCurveTo(x + w, y, x + w, y + r);
+  c.lineTo(x + w, y + h - r); c.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
+  c.lineTo(x + r, y + h); c.quadraticCurveTo(x, y + h, x, y + h - r);
+  c.lineTo(x, y + r); c.quadraticCurveTo(x, y, x + r, y); c.closePath();
+}
+
+function shootOver() {
+  const s = shoot;
+  shootStop();
+  const best = store.get(shootBestKey(), 0), record = s.score > best;
+  if (record) store.set(shootBestKey(), s.score);
+  $('rushBody').innerHTML = `<div class="rush-card rush-intro">
+      <div class="rush-big">${record ? '🏆 Новый рекорд!' : s.lives <= 0 ? 'Жизни кончились' : 'Время вышло'}</div>
+      <div class="rush-stats"><div><b>${s.score}</b><span>очков</span></div><div><b>${s.hits}</b><span>попаданий</span></div><div><b>${s.maxCombo}</b><span>лучшее комбо</span></div></div>
+      ${record ? '' : `<div class="dlg-ru">Рекорд: <b>${best}</b></div>`}
+      ${s.missed.length ? `<div class="rush-missed"><div class="dlg-who">Ошибки</div>${s.missed.map(m => `<div class="rush-miss"><b>${esc(m.front)}</b> <button class="spk" data-rush="say" data-src="${esc(clipFor(m, 'f') || '')}" data-text="${esc(m.front)}">🔊</button> — ${esc(m.tr)}</div>`).join('')}</div>` : ''}
+      <button class="primary" data-shoot="start">Ещё раз</button>
+      <button data-rush="menu">К играм</button>
+    </div>`;
+}
+
+// Управление: тап по слову — выстрел в него, тап по пустому полю — танк едет туда
+function shootPointer(e) {
+  const s = shoot;
+  if (!s || s.over) return;
+  const r = e.currentTarget.getBoundingClientRect();
+  const x = (e.clientX - r.left) * (s.W / (r.width || s.W)), y = (e.clientY - r.top) * (s.H / (r.height || s.H));
+  const w = s.words.find(w => Math.abs(x - w.x) <= w.w / 2 + 8 && Math.abs(y - w.y) <= w.h / 2 + 12);
+  if (w) {
+    s.tank.tx = Math.max(30, Math.min(s.W - 30, w.x));
+    // упреждение: слово успеет сдвинуться вниз, пока летит пуля
+    const lead = w.speed * (Math.hypot(w.x - s.tank.x, w.y - s.groundY) / 900);
+    shootFire(w.x, w.y + lead);
+  } else s.tank.tx = Math.max(30, Math.min(s.W - 30, x));
+}
+
+$('rushBody').addEventListener('pointerdown', e => {
+  if (e.target.id === 'shootCv') { e.preventDefault(); shootPointer(e); return; }
+  const b = e.target.closest('[data-shoot]');
+  if (!b || !shoot) return;
+  if (b.dataset.shoot === 'left') shoot.tank.dir = -1;
+  else if (b.dataset.shoot === 'right') shoot.tank.dir = 1;
+});
+['pointerup', 'pointercancel', 'pointerleave'].forEach(ev => $('rushBody').addEventListener(ev, e => {
+  const b = e.target.closest && e.target.closest('[data-shoot="left"],[data-shoot="right"]');
+  if (b && shoot) shoot.tank.dir = 0;
+}));
+$('rushBody').addEventListener('click', e => {
+  const b = e.target.closest('[data-shoot]');
+  if (!b) return;
+  const act = b.dataset.shoot;
+  if (act === 'start') shootStart();
+  else if (act === 'fire') shootFire();
+  else if (act === 'mute' && shoot) { shoot.mute = !shoot.mute; store.set('pt-rush-mute', shoot.mute); b.textContent = shoot.mute ? '🔇' : '🔊'; if (shoot.mute) stopClip(); }
+});
+document.addEventListener('keydown', e => {
+  if (stack[stack.length - 1] !== 'rush' || !shoot || shoot.over) return;
+  if (e.key === 'ArrowLeft') shoot.tank.dir = -1;
+  else if (e.key === 'ArrowRight') shoot.tank.dir = 1;
+  else if (e.key === ' ' || e.key === 'ArrowUp') { e.preventDefault(); shootFire(); }
+});
+document.addEventListener('keyup', e => {
+  if (shoot && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) shoot.tank.dir = 0;
+});
+
 // Клавиши 1–4 на компьютере
 document.addEventListener('keydown', e => {
-  if (stack[stack.length - 1] !== 'rush' || !rush || rush.locked || !/^[1-4]$/.test(e.key)) return;
+  if (stack[stack.length - 1] !== 'rush' || !rush || rush.locked || (shoot && !shoot.over) || !/^[1-4]$/.test(e.key)) return;
   rushAnswer(+e.key - 1);
 });
 
