@@ -233,10 +233,11 @@
   .rush-missed { text-align: left; display: flex; flex-direction: column; gap: 4px; }
   .rush-miss { font-size: 15px; }
   .rush-what { text-align: center; }
-  .shoot-cv { display: block; width: 100%; border-radius: 18px; background: var(--surface); border: 1px solid var(--line); touch-action: none; user-select: none; -webkit-user-select: none; }
+  .shoot-cv { display: block; width: 100%; border-radius: 18px; background: #0f1433; border: 0; box-shadow: var(--shadow); touch-action: none; user-select: none; -webkit-user-select: none; }
   .shoot-time { color: var(--muted); font-variant-numeric: tabular-nums; }
-  .shoot-task { text-align: center; font-size: 18px; }
-  .shoot-task b { color: var(--accent); font-size: 21px; }
+  .shoot-task { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 8px 14px; border-radius: 16px; background: linear-gradient(135deg, #262a66, #5b3c7d); color: #fff; box-shadow: var(--shadow); }
+  .shoot-task span { font-size: 12px; opacity: .75; text-transform: uppercase; letter-spacing: .06em; }
+  .shoot-task b { font-size: 26px; line-height: 1.15; text-align: center; }
   .shoot-hint { text-align: center; font-size: 13px; }
   .shoot-ctl { display: grid; grid-template-columns: 1fr; gap: 10px; touch-action: manipulation; user-select: none; -webkit-user-select: none; }
   .shoot-ctl button { min-height: 58px; font-size: 20px; border-radius: 16px; }
@@ -497,7 +498,7 @@
     <button class="menu-btn" id="goTest" data-ico="🧠">Тест</button>
     <button class="menu-btn" id="goAdd" data-ico="➕">Добавить</button>
     <button class="menu-btn hidden" id="goSync" data-ico="☁️">Включить синхронизацию</button>
-    <div class="ver">версия 2026-12-29d</div>
+    <div class="ver">версия 2026-12-29e</div>
   </div>
 
   <!-- Режим «Игра» внутри темы: Word Rush по словам, которые учишь -->
@@ -2696,8 +2697,8 @@ function shootStart() {
       <span id="shTime" class="shoot-time"></span>
       <button class="mini" data-shoot="mute">${store.get('pt-rush-mute', false) ? '🔇' : '🔊'}</button>
     </div>
+    <div class="shoot-task"><span>Попади в слово</span><b id="shTask"></b></div>
     <canvas id="shootCv" class="shoot-cv"></canvas>
-    <div class="shoot-task">Попади в слово: <b id="shTask"></b></div>
     <div class="shoot-ctl"><button class="primary" data-shoot="fire">🔥 Огонь</button></div>
     <div class="dlg-ru shoot-hint">Веди пальцем по полю, танк едет следом. Можно тапнуть прямо по слову.</div>`;
   const cv = $('shootCv');
@@ -2709,15 +2710,40 @@ function shootStart() {
   if (ctx && ctx.setTransform) ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   shoot = {
     pool, others, ctx, W, H, groundY: H - 46, maxWords: W < 420 ? 4 : 5,
-    words: [], bullets: [], floats: [], tank: { x: W / 2, tx: W / 2, angle: -Math.PI / 2, dir: 0 },
+    words: [], bullets: [], floats: [], parts: [], rings: [], shake: 0, clock: 0,
+    tank: { x: W / 2, tx: W / 2, angle: -Math.PI / 2, dir: 0, recoil: 0, flash: 0, wheel: 0 },
+    stars: Array.from({ length: Math.round(W * H / 2600) }, () => ({ x: Math.random() * W, y: Math.random() * (H - 90), r: Math.random() < 0.15 ? 2 : 1, tw: 1 + Math.random() * 2.5, ph: Math.random() * 6 })),
+    hills: shootHills(W, H - 46),
     task: null, lastTask: null, score: 0, combo: 0, maxCombo: 0, mistakes: 0, hits: 0, missed: [], drag: null,
     time: SHOOT_TIME, raf: 0, last: 0, spawnIn: 0, over: false, mute: store.get('pt-rush-mute', false),
-    colors: { ink: cssVar('--ink', '#1c1b18'), surface: cssVar('--surface', '#fffdf9'), line: cssVar('--line', '#e7e2d6'), accent: cssVar('--accent', '#0f7a52'), muted: cssVar('--muted', '#7d786c') },
   };
   shootNewTask();
   shootHud();
   shoot.last = performance.now();
   shoot.raf = requestAnimationFrame(shootFrame);
+}
+
+// Две гряды холмов на горизонте: сумма синусов со случайной фазой
+function shootHills(W, gy) {
+  return [['#3a2f6b', 70, 0.9], ['#2a2457', 40, 1.6]].map(([color, amp, f]) => {
+    const step = 8, n = Math.ceil((W + 24) / step) + 1, p1 = Math.random() * 6, p2 = Math.random() * 6;
+    const pts = Array.from({ length: n }, (_, i) => {
+      const u = i / n * Math.PI * 2;
+      return gy + 10 - amp * (0.55 + 0.25 * Math.sin(u * f + p1) + 0.2 * Math.sin(u * f * 2.7 + p2));
+    });
+    return { color, step, pts };
+  });
+}
+
+function shootBurst(x, y, good) {
+  // good: true — верное попадание, false — ошибка, null — чужое слово просто упало на землю
+  const s = shoot, colors = good ? ['#ffe07a', '#8ef0a8', '#ffffff', '#ffb84d'] : good === false ? ['#ff7a7a', '#ffb1a1', '#a3a3b8'] : ['#9a8f86', '#c9bfb4'];
+  const n = good ? 24 : good === false ? 14 : 8;
+  for (let i = 0; i < n; i++) {
+    const a = Math.random() * Math.PI * 2, v = 60 + Math.random() * (good ? 200 : 120);
+    s.parts.push({ x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v - 40, t: 0.5 + Math.random() * 0.4, life: 0.9, r: 2 + Math.random() * 2.5, color: colors[i % colors.length] });
+  }
+  if (good !== null) s.rings.push({ x, y, t: 0.45, life: 0.45, color: good ? '#ffe07a' : '#ff7a7a' });
 }
 
 function shootStop() {
@@ -2743,7 +2769,7 @@ function shootMeasure(text) {
   if (s.ctx.measureText) {
     for (; size > 11; size--) { s.ctx.font = `600 ${size}px system-ui, sans-serif`; tw = s.ctx.measureText(text).width; if (tw + 14 <= max) break; }
   }
-  return { size, w: Math.min(max, tw + 14), h: size + 10 };
+  return { size, w: Math.min(max, tw + 18), h: size + 12 };
 }
 
 function shootSpawn() {
@@ -2772,7 +2798,7 @@ function shootSpawn() {
     const below = s.words.filter(o => Math.abs(o.x - x) < (o.w + m.w) / 2 + 8);
     if (below.some(o => o.y - o.h / 2 < y0 + m.h / 2 + 26)) continue;
     for (const o of below) speed = Math.min(speed, o.speed);
-    s.words.push({ card, target: normKey(card.front) === normKey(s.task.front), x, y: y0, speed, size: m.size, w: m.w, h: m.h });
+    s.words.push({ card, target: normKey(card.front) === normKey(s.task.front), x, y: y0, speed, size: m.size, w: m.w, h: m.h, ph: Math.random() * 6 });
     return true;
   }
   return false;
@@ -2781,13 +2807,14 @@ function shootSpawn() {
 function shootFire(tx, ty) {
   const s = shoot;
   if (!s || s.over || s.bullets.length >= 3) return;
-  const ox = s.tank.x, oy = s.groundY - 6;
+  const ox = s.tank.x, oy = s.groundY - 12;
   let ang = -Math.PI / 2;
   if (tx !== undefined) ang = Math.atan2(ty - oy, tx - ox);
   ang = Math.max(-Math.PI + 0.25, Math.min(-0.25, ang));
   s.tank.angle = ang;
   const v = 900;
-  s.bullets.push({ x: ox + Math.cos(ang) * 26, y: oy + Math.sin(ang) * 26, vx: Math.cos(ang) * v, vy: Math.sin(ang) * v });
+  s.bullets.push({ x: ox + Math.cos(ang) * 32, y: oy + Math.sin(ang) * 32, vx: Math.cos(ang) * v, vy: Math.sin(ang) * v });
+  s.tank.recoil = 1; s.tank.flash = 0.07;
 }
 
 function shootHit(w) {
@@ -2797,18 +2824,20 @@ function shootHit(w) {
     s.combo++; s.hits++; s.maxCombo = Math.max(s.maxCombo, s.combo);
     s.score += 10 * shootMult(s.combo);
     s.floats.push({ text: `${w.card.front} — ${w.card.tr}`, x: w.x, y: w.y, t: 1.2, good: true });
+    shootBurst(w.x, w.y, true);
     if (!s.mute) playClip(clipFor(w.card, 'f'), w.card.front);
     shootNewTask();
   } else {
     shootLose(w.card);
     s.floats.push({ text: `−${SHOOT_PENALTY} · ${w.card.front} — ${w.card.tr}`, x: w.x, y: w.y, t: 1.4, good: false });
+    shootBurst(w.x, w.y, false);
   }
   shootHud();
 }
 
 function shootLose(card) {
   const s = shoot;
-  s.combo = 0; s.mistakes++; s.score = Math.max(0, s.score - SHOOT_PENALTY);
+  s.combo = 0; s.mistakes++; s.score = Math.max(0, s.score - SHOOT_PENALTY); s.shake = 9;
   if (card && !s.missed.some(m => normKey(m.front) === normKey(card.front))) s.missed.push(card);
   if (navigator.vibrate) try { navigator.vibrate(60); } catch (e) {}
 }
@@ -2835,8 +2864,12 @@ function shootFrame(now) {
   // танк едет за пальцем (или от стрелок на клавиатуре), башня плавно возвращается вверх
   const tank = s.tank;
   if (tank.dir) tank.tx = Math.max(30, Math.min(s.W - 30, tank.x + tank.dir * 40));
-  const dx = tank.tx - tank.x;
-  tank.x += Math.sign(dx) * Math.min(Math.abs(dx), Math.max(500, Math.abs(dx) * 12) * dt);
+  const dx = tank.tx - tank.x, mv = Math.sign(dx) * Math.min(Math.abs(dx), Math.max(500, Math.abs(dx) * 12) * dt);
+  tank.x += mv; tank.wheel += mv / 4.6;
+  tank.recoil = Math.max(0, tank.recoil - dt * 6); tank.flash = Math.max(0, tank.flash - dt);
+  s.clock += dt; s.shake = Math.max(0, s.shake - dt * 30);
+  for (const p of s.parts.slice()) { p.t -= dt; p.x += p.vx * dt; p.y += p.vy * dt; p.vy += 260 * dt; if (p.t <= 0) s.parts.splice(s.parts.indexOf(p), 1); }
+  for (const r of s.rings.slice()) { r.t -= dt; if (r.t <= 0) s.rings.splice(s.rings.indexOf(r), 1); }
   tank.angle += (-Math.PI / 2 - tank.angle) * Math.min(1, dt * 4);
   // появление слов
   s.spawnIn -= dt;
@@ -2847,6 +2880,7 @@ function shootFrame(now) {
     w.y += w.speed * dt;
     if (w.y + w.h / 2 >= s.groundY - 4) {
       s.words.splice(s.words.indexOf(w), 1);
+      shootBurst(w.x, s.groundY - 4, w.target ? false : null);
       if (w.target) {
         shootLose(w.card);
         s.floats.push({ text: `−${SHOOT_PENALTY} · ${w.card.front} — ${w.card.tr}`, x: w.x, y: s.groundY - 30, t: 1.6, good: false });
@@ -2870,44 +2904,126 @@ function shootFrame(now) {
 }
 
 function shootDraw() {
-  const s = shoot, c = s.ctx, col = s.colors;
+  const s = shoot, c = s.ctx;
   if (!c.fillRect) return;
-  c.clearRect(0, 0, s.W, s.H);
-  // линия прицела над танком
-  c.strokeStyle = col.line; c.lineWidth = 1;
-  if (c.setLineDash) c.setLineDash([4, 6]);
-  c.beginPath(); c.moveTo(s.tank.x, s.groundY - 36); c.lineTo(s.tank.x, 0); c.stroke();
-  if (c.setLineDash) c.setLineDash([]);
-  // земля
-  c.fillStyle = col.line; c.fillRect(0, s.groundY + 14, s.W, s.H - s.groundY - 14);
-  // слова
-  for (const w of s.words) {
-    const x = w.x - w.w / 2, y = w.y - w.h / 2;
-    c.fillStyle = col.surface; c.strokeStyle = col.accent; c.lineWidth = 2;
-    shootRound(c, x, y, w.w, w.h, 9); c.fill(); c.stroke();
-    c.fillStyle = col.ink; c.font = `600 ${w.size}px system-ui, sans-serif`; c.textAlign = 'center'; c.textBaseline = 'middle';
-    c.fillText(w.card.front, w.x, w.y + 1);
+  const W = s.W, H = s.H, gy = s.groundY, now = s.clock;
+  c.save();
+  if (s.shake > 0.3) c.translate((Math.random() - 0.5) * s.shake, (Math.random() - 0.5) * s.shake);
+  // небо
+  const sky = c.createLinearGradient(0, 0, 0, gy);
+  sky.addColorStop(0, '#0f1433'); sky.addColorStop(0.55, '#262a66'); sky.addColorStop(1, '#5b3c7d');
+  c.fillStyle = sky; c.fillRect(-12, -12, W + 24, gy + 24);
+  // звёзды мерцают
+  c.fillStyle = '#ffffff';
+  for (const st of s.stars) { c.globalAlpha = 0.25 + 0.45 * (0.5 + 0.5 * Math.sin(now * st.tw + st.ph)); c.fillRect(st.x, st.y, st.r, st.r); }
+  c.globalAlpha = 1;
+  // луна
+  c.fillStyle = 'rgba(255,240,200,.9)'; c.beginPath(); c.arc(W - 46, 46, 16, 0, Math.PI * 2); c.fill();
+  c.fillStyle = 'rgba(255,240,200,.12)'; c.beginPath(); c.arc(W - 46, 46, 28, 0, Math.PI * 2); c.fill();
+  // две гряды холмов
+  for (const hl of s.hills) {
+    c.fillStyle = hl.color; c.beginPath(); c.moveTo(-12, gy + 12);
+    hl.pts.forEach((y, i) => c.lineTo(i * hl.step - 12, y));
+    c.lineTo(W + 12, gy + 12); c.closePath(); c.fill();
   }
-  // пули
-  c.fillStyle = '#e0742a';
-  for (const b of s.bullets) { c.beginPath(); c.arc(b.x, b.y, 4, 0, Math.PI * 2); c.fill(); }
-  // танк: корпус, гусеницы, башня и ствол
-  const t = s.tank, gy = s.groundY;
-  c.fillStyle = col.muted; shootRound(c, t.x - 30, gy + 4, 60, 12, 6); c.fill();
-  c.fillStyle = col.accent; shootRound(c, t.x - 26, gy - 10, 52, 16, 5); c.fill();
-  c.strokeStyle = col.accent; c.lineWidth = 6; c.lineCap = 'round';
-  c.beginPath(); c.moveTo(t.x, gy - 8); c.lineTo(t.x + Math.cos(t.angle) * 26, gy - 8 + Math.sin(t.angle) * 26); c.stroke();
-  c.fillStyle = col.accent; c.beginPath(); c.arc(t.x, gy - 8, 11, 0, Math.PI * 2); c.fill();
+  // земля: трава и грунт
+  const g = c.createLinearGradient(0, gy + 8, 0, H);
+  g.addColorStop(0, '#4fae5e'); g.addColorStop(0.22, '#2f7a43'); g.addColorStop(0.3, '#6b4a2f'); g.addColorStop(1, '#4a3220');
+  c.fillStyle = g; c.fillRect(-12, gy + 8, W + 24, H - gy + 12);
+  c.fillStyle = '#69c777'; c.fillRect(-12, gy + 8, W + 24, 3);
+  // линия прицела
+  c.strokeStyle = 'rgba(255,255,255,.18)'; c.lineWidth = 1;
+  if (c.setLineDash) c.setLineDash([3, 7]);
+  c.beginPath(); c.moveTo(s.tank.x, gy - 40); c.lineTo(s.tank.x, 0); c.stroke();
+  if (c.setLineDash) c.setLineDash([]);
+  // слова в светящихся облачках, слегка покачиваются
+  c.textAlign = 'center'; c.textBaseline = 'middle';
+  for (const w of s.words) {
+    const x = w.x + Math.sin(now * 1.7 + w.ph) * 2, y = w.y;
+    const bx = x - w.w / 2, by = y - w.h / 2;
+    c.shadowColor = 'rgba(140,170,255,.55)'; c.shadowBlur = 12;
+    const bg = c.createLinearGradient(0, by, 0, by + w.h);
+    bg.addColorStop(0, '#ffffff'); bg.addColorStop(1, '#dfe6ff');
+    c.fillStyle = bg; shootRound(c, bx, by, w.w, w.h, w.h / 2); c.fill();
+    c.shadowBlur = 0; c.shadowColor = 'transparent';
+    c.strokeStyle = '#8fa6ff'; c.lineWidth = 1.5; c.stroke();
+    c.fillStyle = 'rgba(255,255,255,.7)'; shootRound(c, bx + 4, by + 2, w.w - 8, w.h * 0.35, w.h * 0.18); c.fill();
+    c.fillStyle = '#1b1f45'; c.font = `700 ${w.size}px system-ui, sans-serif`;
+    c.fillText(w.card.front, x, y + 1);
+  }
+  // пули: светящийся трассер с хвостом
+  for (const b of s.bullets) {
+    c.strokeStyle = 'rgba(255,200,90,.55)'; c.lineWidth = 3; c.lineCap = 'round';
+    c.beginPath(); c.moveTo(b.x - b.vx * 0.035, b.y - b.vy * 0.035); c.lineTo(b.x, b.y); c.stroke();
+    c.shadowColor = '#ffcf5a'; c.shadowBlur = 10;
+    c.fillStyle = '#fff3c4'; c.beginPath(); c.arc(b.x, b.y, 3.5, 0, Math.PI * 2); c.fill();
+    c.shadowBlur = 0; c.shadowColor = 'transparent';
+  }
+  // кольца и искры попаданий
+  for (const r of s.rings) {
+    const k = 1 - r.t / r.life;
+    c.globalAlpha = Math.max(0, 1 - k); c.strokeStyle = r.color; c.lineWidth = 3;
+    c.beginPath(); c.arc(r.x, r.y, 8 + k * 38, 0, Math.PI * 2); c.stroke();
+  }
+  for (const p of s.parts) {
+    c.globalAlpha = Math.max(0, p.t / p.life); c.fillStyle = p.color;
+    c.beginPath(); c.arc(p.x, p.y, p.r * (0.5 + 0.5 * p.t / p.life), 0, Math.PI * 2); c.fill();
+  }
+  c.globalAlpha = 1;
+  shootDrawTank(c, s);
   // перевод после попадания
+  c.font = '700 14px system-ui, sans-serif';
   for (const f of s.floats) {
     c.globalAlpha = Math.max(0, Math.min(1, f.t * 1.5));
-    c.font = '700 15px system-ui, sans-serif'; c.textAlign = 'center';
-    const tw = (c.measureText ? c.measureText(f.text).width : 100) + 16;
-    const fx = Math.max(tw / 2 + 4, Math.min(s.W - tw / 2 - 4, f.x));
-    c.fillStyle = f.good ? '#3aa76d' : '#e0574f'; shootRound(c, fx - tw / 2, f.y - 14, tw, 28, 10); c.fill();
-    c.fillStyle = '#fff'; c.fillText(f.text, fx, f.y);
-    c.globalAlpha = 1;
+    const tw = (c.measureText ? c.measureText(f.text).width : 100) + 18;
+    const fx = Math.max(tw / 2 + 4, Math.min(W - tw / 2 - 4, f.x));
+    c.fillStyle = f.good ? 'rgba(46,160,96,.95)' : 'rgba(214,72,72,.95)';
+    shootRound(c, fx - tw / 2, f.y - 14, tw, 28, 14); c.fill();
+    c.fillStyle = '#fff'; c.fillText(f.text, fx, f.y + 1);
   }
+  c.globalAlpha = 1;
+  c.restore();
+}
+
+// Танк: гусеницы с катками, корпус, башня, ствол с откатом и вспышкой
+function shootDrawTank(c, s) {
+  const t = s.tank, x = t.x, gy = s.groundY;
+  // тень
+  c.fillStyle = 'rgba(0,0,0,.28)'; c.beginPath();
+  if (c.ellipse) c.ellipse(x, gy + 17, 36, 5, 0, 0, Math.PI * 2); else c.arc(x, gy + 17, 20, 0, Math.PI * 2);
+  c.fill();
+  // ствол (под башней)
+  const len = 30 - t.recoil * 7, tx = x, ty = gy - 12;
+  c.save(); c.translate(tx, ty); c.rotate(t.angle);
+  const bgr = c.createLinearGradient(0, -4, 0, 4); bgr.addColorStop(0, '#3e6f55'); bgr.addColorStop(1, '#1d3d2c');
+  c.fillStyle = bgr; shootRound(c, 6, -3.5, len - 6, 7, 3); c.fill();
+  c.fillStyle = '#183224'; shootRound(c, len - 4, -5, 7, 10, 2); c.fill();
+  if (t.flash > 0) {
+    c.fillStyle = 'rgba(255,220,120,.95)'; c.beginPath();
+    for (let i = 0; i < 10; i++) { const a = i / 10 * Math.PI * 2, r = i % 2 ? 6 : 14; c.lineTo(len + 8 + Math.cos(a) * r, Math.sin(a) * r); }
+    c.closePath(); c.fill();
+  }
+  c.restore();
+  // гусеницы
+  c.fillStyle = '#23272e'; shootRound(c, x - 34, gy + 1, 68, 15, 7.5); c.fill();
+  c.strokeStyle = '#3a404a'; c.lineWidth = 1; shootRound(c, x - 34, gy + 1, 68, 15, 7.5); c.stroke();
+  for (let i = 0; i < 5; i++) {
+    const wx = x - 24 + i * 12, wy = gy + 8.5;
+    c.fillStyle = '#5d6673'; c.beginPath(); c.arc(wx, wy, 4.6, 0, Math.PI * 2); c.fill();
+    c.strokeStyle = '#2b3038'; c.lineWidth = 1.2; c.beginPath();
+    const a = t.wheel; c.moveTo(wx + Math.cos(a) * 4, wy + Math.sin(a) * 4); c.lineTo(wx - Math.cos(a) * 4, wy - Math.sin(a) * 4); c.stroke();
+  }
+  // корпус
+  const hg = c.createLinearGradient(0, gy - 10, 0, gy + 3);
+  hg.addColorStop(0, '#5fbf83'); hg.addColorStop(1, '#2a7a4e');
+  c.fillStyle = hg; c.beginPath();
+  c.moveTo(x - 30, gy + 2); c.lineTo(x - 24, gy - 9); c.lineTo(x + 24, gy - 9); c.lineTo(x + 30, gy + 2); c.closePath(); c.fill();
+  c.fillStyle = 'rgba(255,255,255,.18)'; c.fillRect(x - 22, gy - 8, 44, 2);
+  // башня
+  const tg = c.createRadialGradient(x - 4, gy - 18, 2, x, gy - 12, 15);
+  tg.addColorStop(0, '#7ad39c'); tg.addColorStop(1, '#2f8456');
+  c.fillStyle = tg; c.beginPath(); c.arc(x, gy - 9, 14, Math.PI, 0); c.closePath(); c.fill();
+  c.fillStyle = '#245f3f'; c.beginPath(); c.arc(x + 3, gy - 16, 3, 0, Math.PI * 2); c.fill();
 }
 
 function shootRound(c, x, y, w, h, r) {
