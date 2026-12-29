@@ -502,7 +502,7 @@
     <button class="menu-btn" id="goTest" data-ico="🧠">Тест</button>
     <button class="menu-btn" id="goAdd" data-ico="➕">Добавить</button>
     <button class="menu-btn hidden" id="goSync" data-ico="☁️">Включить синхронизацию</button>
-    <div class="ver">версия 2026-12-29h</div>
+    <div class="ver">версия 2026-12-29i</div>
   </div>
 
   <!-- Режим «Игра» внутри темы: Word Rush по словам, которые учишь -->
@@ -2580,7 +2580,7 @@ function rushMenu() {
     </div>
     <div class="rush-card rush-intro">
       <div class="rush-big">🐠 Word Dive</div>
-      <div class="dlg-ru">Подводный мир: ты в батискафе, навстречу плывут слова по-португальски, над полем задание по-русски. Наплыви на нужное слово. Веди пальцем по полю, батискаф двигается вверх, вниз, влево и вправо вслед за пальцем. Правила как в Word Shooter: каждое слово 5 раз, потом новое, игра идёт до «Закончить», за ошибку минус 5 очков.</div>
+      <div class="dlg-ru">Подводный мир, вид из-за батискафа: из глубины навстречу плывут слова по-португальски, над полем задание по-русски. Подставь батискаф под нужное слово, когда оно подплывёт. Веди пальцем по полю, батискаф двигается вверх, вниз, влево и вправо вслед за пальцем. Правила как в Word Shooter: каждое слово 5 раз, потом новое, игра идёт до «Закончить», за ошибку минус 5 очков.</div>
       ${bestDv ? `<div class="dlg-ru">Рекорд в этой теме: <b>${bestDv}</b></div>` : ''}
       ${list.length ? '<button class="primary" data-dive="start">Играть</button>' : ''}
     </div>`;
@@ -3176,18 +3176,20 @@ document.addEventListener('keyup', e => {
   if (shoot && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) shoot.tank.dir = 0;
 });
 
-// ===== Word Dive: подводный мир =====
-// Батискаф плывёт в подводном мире с кораллами и рыбками, навстречу (справа налево) плывут
-// португальские слова, над полем задание по-русски. Нужно наплыть на слово с этим переводом.
-// Управление: веди пальцем по полю — батискаф двигается вслед за движением пальца во все стороны
-// (палец его не закрывает); короткий тап — батискаф плывёт в это место. На компьютере — стрелки.
-// Слова плывут на разной высоте и не налезают друг на друга. Правила как в Word Shooter:
-// в игре 4 слова, каждое уходит после 5 верных наплывов, на его место приходит следующее
-// (сначала «Учу», потом остальные невыученные), без таймера, пауза и «Закончить»,
-// ошибка или пропущенное нужное слово снимает 5 очков и сбрасывает комбо.
-const DIVE_PENALTY = 5, DIVE_NEED = 5, DIVE_ACTIVE = 4;
+// ===== Word Dive: подводный мир, вид сзади =====
+// Камера за батискафом: мы смотрим ему в корму, впереди вдаль уходит подводный мир с кораллами
+// и рыбками. Португальские слова плывут из глубины навстречу и растут по мере приближения
+// (простая перспектива: размер = 1 / (1 + z / DIVE_PERSP)). Над полем задание по-русски.
+// Батискаф двигается по экрану вверх, вниз, влево и вправо; когда слово долетает до него,
+// засчитывается, если батискаф его «поймал» (прямоугольники пересекаются).
+// Управление: ведёшь пальцем по полю — батискаф сдвигается вслед за движением пальца,
+// короткий тап — плыть в эту точку; на компьютере стрелки.
+// Все слова плывут с одной скоростью и появляются, только если не перекрывают слова рядом
+// по глубине, поэтому они не налезают друг на друга. Правила как в Word Shooter.
+const DIVE_PENALTY = 5, DIVE_NEED = 5, DIVE_ACTIVE = 4, DIVE_ZMAX = 6, DIVE_PERSP = 2.2, DIVE_FONT = 22, DIVE_FLOOR = 1.5;
 var dive = null;
 const diveBestKey = () => 'pt-dive-best-' + curDeck.id;
+const diveRand = (a, b) => a + Math.random() * (b - a);
 
 function diveStart() {
   const order = shootQueue();
@@ -3200,33 +3202,45 @@ function diveStart() {
       <button class="mini" data-dive="pause" aria-label="Пауза">⏸</button>
       <button class="mini" data-dive="mute">${store.get('pt-rush-mute', false) ? '🔇' : '🔊'}</button>
     </div>
-    <div class="shoot-task dive-task"><span>Наплыви на слово</span><b id="dvTask"></b></div>
+    <div class="shoot-task dive-task"><span>Поймай слово</span><b id="dvTask"></b></div>
     <canvas id="diveCv" class="shoot-cv"></canvas>
     <div id="dvPause" class="shoot-pause" hidden><button class="primary" data-dive="resume">▶ Продолжить</button><button data-dive="finish">⏹ Закончить</button></div>
-    <div class="dlg-ru shoot-hint">Веди пальцем по полю, батискаф плывёт вслед за движением. Короткий тап — плыть в это место.</div>`;
+    <div class="dlg-ru shoot-hint">Веди пальцем по полю, батискаф двигается вслед за движением. Короткий тап — плыть в это место.</div>`;
   const cv = $('diveCv');
   const W = Math.max(280, Math.floor($('rushBody').clientWidth || 340));
-  const H = Math.round(Math.max(320, Math.min(window.innerHeight * 0.55, 520)));
+  const H = Math.round(Math.max(340, Math.min(window.innerHeight * 0.58, 560)));
   const dpr = Math.min(window.devicePixelRatio || 1, 2);
   cv.width = W * dpr; cv.height = H * dpr; cv.style.width = W + 'px'; cv.style.height = H + 'px';
   const ctx = cv.getContext('2d');
   if (ctx && ctx.setTransform) ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-  const sandY = H - 34;
-  dive = {
+  const s = dive = {
     queue: order.slice(DIVE_ACTIVE), active: order.slice(0, DIVE_ACTIVE), total: order.length, prog: new Map(), done: [],
-    others, ctx, W, H, sandY, maxWords: W < 420 ? 4 : 5,
-    words: [], parts: [], rings: [], floats: [], shake: 0, clock: 0, scroll: 0,
-    sub: { x: W * 0.22, y: H * 0.5, tx: W * 0.22, ty: H * 0.5, tilt: 0, prop: 0 },
-    bubbles: Array.from({ length: 14 }, () => diveBubble(W, H, true)),
-    fish: Array.from({ length: 7 }, () => diveFish(W, sandY, true)),
-    decor: diveDecor(W, sandY),
+    others, ctx, W, H,
+    // проекция: центр плоскости батискафа (cx, cy0), точка схода (cx, vy), масштаб мира kx, ky
+    cx: W / 2, cy0: H * 0.56, vy: H * 0.34, kx: W * 0.40, ky: H * 0.27,
+    words: [], parts: [], rings: [], floats: [], shake: 0, clock: 0, speed: 1.15,
+    sub: { X: 0, Y: 0.25, tX: 0, tY: 0.25, roll: 0, pitch: 0, prop: 0, kx: 0, ky: 0 },
+    decor: [], fish: [], motes: [], trail: [], ripple: 0,
     task: null, lastTask: null, score: 0, combo: 0, maxCombo: 0, mistakes: 0, hits: 0, missed: [],
-    drag: null, start: null, raf: 0, last: 0, spawnIn: 0, over: false, paused: false, mute: store.get('pt-rush-mute', false),
+    drag: null, start: null, raf: 0, last: 0, spawnIn: 0.4, over: false, paused: false, mute: store.get('pt-rush-mute', false),
   };
+  // градиенты создаются один раз: на телефоне так быстрее
+  if (ctx && ctx.createLinearGradient) {
+    const sea = ctx.createLinearGradient(0, 0, 0, s.vy);
+    sea.addColorStop(0, '#5fd6ee'); sea.addColorStop(1, '#1b86b8');
+    const floor = ctx.createLinearGradient(0, s.vy, 0, H);
+    floor.addColorStop(0, '#1b86b8'); floor.addColorStop(0.3, '#4f9fae'); floor.addColorStop(1, '#e6cf96');
+    const glow = ctx.createRadialGradient(s.cx, s.vy, 4, s.cx, s.vy, W * 0.55);
+    glow.addColorStop(0, 'rgba(190,250,255,.55)'); glow.addColorStop(1, 'rgba(190,250,255,0)');
+    s.grad = { sea, floor, glow };
+  }
+  for (let i = 0; i < 26; i++) s.decor.push(diveDecorItem(diveRand(0, DIVE_ZMAX + 2)));
+  for (let i = 0; i < 7; i++) s.fish.push(diveFishItem(diveRand(0.6, DIVE_ZMAX)));
+  for (let i = 0; i < 46; i++) s.motes.push(diveMote(diveRand(0, DIVE_ZMAX)));
   diveNewTask();
   diveHud();
-  dive.last = performance.now();
-  dive.raf = requestAnimationFrame(diveFrame);
+  s.last = performance.now();
+  s.raf = requestAnimationFrame(diveFrame);
 }
 
 function diveStop() {
@@ -3235,36 +3249,38 @@ function diveStop() {
   dive.over = true;
 }
 
-const diveRand = (a, b) => a + Math.random() * (b - a);
-function diveBubble(W, H, anywhere) {
-  return { x: Math.random() * W, y: anywhere ? Math.random() * H : H + 6, r: diveRand(1.5, 4), v: diveRand(18, 45), ph: Math.random() * 6 };
+// проекция точки мира (X, Y, z) на экран
+function diveP(X, Y, z) {
+  const s = dive, k = 1 / (1 + Math.max(-0.9, z) / DIVE_PERSP);
+  return { x: s.cx + X * s.kx * k, y: s.vy + (s.cy0 - s.vy) * k + Y * s.ky * k, k };
 }
-const FISH_COLORS = [['#ff9f43', '#ffd29b'], ['#ffd93d', '#fff1a8'], ['#6c8cff', '#b6c6ff'], ['#ff6b9a', '#ffc0d3'], ['#2ed1b3', '#a6f3e4']];
-function diveFish(W, sandY, anywhere) {
-  const dir = Math.random() < 0.5 ? -1 : 1, s = diveRand(0.6, 1.2);
-  return { x: anywhere ? Math.random() * W : (dir > 0 ? -30 : W + 30), y: diveRand(40, sandY - 50), s, v: dir * diveRand(18, 42) * s, ph: Math.random() * 6, c: FISH_COLORS[Math.floor(Math.random() * FISH_COLORS.length)] };
-}
-// Кораллы, водоросли и камни на дне; полоса шире экрана, медленно сдвигается влево
-function diveDecor(W, sandY) {
-  const span = W * 2, items = [];
-  for (let x = 10; x < span; x += diveRand(34, 70)) {
-    const t = Math.random();
-    if (t < 0.35) items.push({ k: 'weed', x, h: diveRand(40, 90), c: Math.random() < 0.5 ? '#2fae6b' : '#58c47a', ph: Math.random() * 6 });
-    else if (t < 0.65) items.push({ k: 'coral', x, c: ['#ff7f7f', '#ff9f68', '#f78fb3', '#c792ea'][Math.floor(Math.random() * 4)], segs: diveCoral(diveRand(26, 46)) });
-    else if (t < 0.85) items.push({ k: 'fan', x, r: diveRand(16, 28), c: ['#ffb26b', '#ff8fa3', '#9fd8ff'][Math.floor(Math.random() * 3)] });
-    else items.push({ k: 'rock', x, r: diveRand(10, 18) });
-  }
-  return { span, items };
+
+const CORAL_COLORS = ['#ff7f7f', '#ff9f68', '#f78fb3', '#c792ea', '#ffd166'];
+function diveDecorItem(z) {
+  const side = Math.random() < 0.5 ? -1 : 1, t = Math.random();
+  const X = side * diveRand(0.95, 2.6);   // кораллы по бокам, чтобы не закрывать слова
+  const it = { X, z, ph: Math.random() * 6 };
+  if (t < 0.32) Object.assign(it, { k: 'weed', h: diveRand(0.5, 1.1), c: Math.random() < 0.5 ? '#2fae6b' : '#5ccf86' });
+  else if (t < 0.64) Object.assign(it, { k: 'coral', c: CORAL_COLORS[Math.floor(Math.random() * CORAL_COLORS.length)], segs: diveCoral(diveRand(0.45, 0.8)) });
+  else if (t < 0.84) Object.assign(it, { k: 'fan', r: diveRand(0.25, 0.45), c: ['#ffb26b', '#ff8fa3', '#9fd8ff'][Math.floor(Math.random() * 3)] });
+  else Object.assign(it, { k: 'rock', r: diveRand(0.15, 0.3) });
+  return it;
 }
 function diveCoral(len) {
   const segs = [];
   (function grow(x, y, a, l, d) {
     const x2 = x + Math.cos(a) * l, y2 = y + Math.sin(a) * l;
-    segs.push([x, y, x2, y2, Math.max(1.5, 5 - d * 1.2)]);
+    segs.push([x, y, x2, y2, Math.max(0.025, 0.08 - d * 0.018)]);
     if (d < 3) { grow(x2, y2, a - diveRand(0.25, 0.6), l * 0.72, d + 1); grow(x2, y2, a + diveRand(0.25, 0.6), l * 0.72, d + 1); }
-  })(0, 0, -Math.PI / 2, len * 0.5, 0);
+  })(0, 0, -Math.PI / 2, len * 0.45, 0);
   return segs;
 }
+const FISH_COLORS = [['#ff9f43', '#ffd29b'], ['#ffd93d', '#fff1a8'], ['#6c8cff', '#b6c6ff'], ['#ff6b9a', '#ffc0d3'], ['#2ed1b3', '#a6f3e4']];
+function diveFishItem(z) {
+  const dir = Math.random() < 0.5 ? -1 : 1;
+  return { X: diveRand(-2.4, 2.4), Y: diveRand(-1.3, 1.2), z, v: dir * diveRand(0.15, 0.4), sz: diveRand(0.07, 0.13), ph: Math.random() * 6, c: FISH_COLORS[Math.floor(Math.random() * FISH_COLORS.length)] };
+}
+function diveMote(z) { return { X: diveRand(-2.5, 2.5), Y: diveRand(-1.8, 1.6), z }; }
 
 function diveNewTask() {
   const s = dive;
@@ -3277,18 +3293,9 @@ function diveNewTask() {
   const t = $('dvTask'); if (t) t.textContent = c.tr;
 }
 
-function diveMeasure(text) {
-  const s = dive, max = s.W * 0.42;
-  let size = 15, tw = text.length * 8;
-  if (s.ctx.measureText) {
-    for (; size > 11; size--) { s.ctx.font = `600 ${size}px system-ui, sans-serif`; tw = s.ctx.measureText(text).width; if (tw + 18 <= max) break; }
-  }
-  return { size, w: Math.min(max, tw + 18), h: size + 12 };
-}
-
 function diveSpawn() {
   const s = dive;
-  const hasTarget = s.words.some(w => w.target);
+  const hasTarget = s.words.some(w => w.target && w.z > 0);
   let card;
   if (!hasTarget || Math.random() < 0.3) card = s.task;
   else {
@@ -3300,17 +3307,15 @@ function diveSpawn() {
     const cands = s.others.filter(c => keyOf(c) !== keyOf(s.task));
     if (cands.length) card = cands[Math.floor(Math.random() * cands.length)];
   }
-  const m = diveMeasure(card.front);
-  let speed = (s.W / 7) * diveRand(0.8, 1.25) * (1 + Math.min(0.6, s.hits / 80));
-  const x0 = s.W + m.w / 2 + 4;
-  // высота: слово не должно появиться вплотную за другим на той же высоте
-  // и не плывёт быстрее того, что впереди, поэтому слова не налезают
+  let tw = card.front.length * DIVE_FONT * 0.55;
+  if (s.ctx.measureText) { s.ctx.font = `700 ${DIVE_FONT}px system-ui, sans-serif`; tw = s.ctx.measureText(card.front).width; }
+  const pw = Math.min(s.W * 0.7, tw + 24), ph = DIVE_FONT + 14;
+  const hw = pw / 2 / s.kx, hh = ph / 2 / s.ky;   // половина размера в единицах мира
   for (let tries = 0; tries < 14; tries++) {
-    const y = diveRand(m.h / 2 + 10, s.sandY - m.h / 2 - 12);
-    const ahead = s.words.filter(o => Math.abs(o.y - y) < (o.h + m.h) / 2 + 10);
-    if (ahead.some(o => o.x + o.w / 2 > x0 - m.w / 2 - 30)) continue;
-    for (const o of ahead) speed = Math.min(speed, o.speed);
-    s.words.push({ card, target: keyOf(card) === keyOf(s.task), x: x0, y, speed, size: m.size, w: m.w, h: m.h, ph: Math.random() * 6 });
+    const X = diveRand(-1 + hw, 1 - hw), Y = diveRand(-1 + hh, 1 - hh);
+    const near = s.words.filter(o => Math.abs(o.z - DIVE_ZMAX) < 1.7);
+    if (near.some(o => Math.abs(o.X - X) < o.hw + hw + 0.08 && Math.abs(o.Y - Y) < o.hh + hh + 0.08)) continue;
+    s.words.push({ card, target: keyOf(card) === keyOf(s.task), X, Y, z: DIVE_ZMAX, hw, hh, pw, ph, ph0: Math.random() * 6, judged: false });
     return true;
   }
   return false;
@@ -3319,37 +3324,48 @@ function diveSpawn() {
 function diveBurst(x, y, good) {
   const s = dive, colors = good ? ['#ffe07a', '#8ef0a8', '#ffffff', '#7fe3ff'] : ['#ff7a7a', '#ffb1a1', '#cfd8ff'];
   for (let i = 0; i < (good ? 22 : 14); i++) {
-    const a = Math.random() * Math.PI * 2, v = 40 + Math.random() * (good ? 150 : 100);
-    s.parts.push({ x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, t: 0.5 + Math.random() * 0.4, life: 0.9, r: 2 + Math.random() * 2.5, color: colors[i % colors.length] });
+    const a = Math.random() * Math.PI * 2, v = 50 + Math.random() * (good ? 170 : 110);
+    s.parts.push({ x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, t: 0.5 + Math.random() * 0.4, life: 0.9, r: 2 + Math.random() * 3, color: colors[i % colors.length] });
   }
   s.rings.push({ x, y, t: 0.45, life: 0.45, color: good ? '#ffe07a' : '#ff7a7a' });
 }
 
-function diveCatch(w) {
-  const s = dive;
-  s.words.splice(s.words.indexOf(w), 1);
-  if (w.target) {
+// Слово долетело до батискафа: проверяем, поймано ли оно
+function diveJudge(w) {
+  const s = dive, sub = s.sub;
+  w.judged = true;
+  const caught = Math.abs(w.X - sub.X) < w.hw + 30 / s.kx && Math.abs(w.Y - sub.Y) < w.hh + 24 / s.ky;
+  const p = diveP(w.X, w.Y, 0);
+  if (caught && w.target) {
+    s.words.splice(s.words.indexOf(w), 1);
     s.combo++; s.hits++; s.maxCombo = Math.max(s.maxCombo, s.combo);
     s.score += 10 * shootMult(s.combo);
     const k = keyOf(w.card), n = (s.prog.get(k) || 0) + 1;
     s.prog.set(k, n);
-    s.floats.push({ text: `${w.card.front} — ${w.card.tr} · ${Math.min(n, DIVE_NEED)}/${DIVE_NEED}`, x: w.x, y: w.y, t: 1.2, good: true });
-    diveBurst(w.x, w.y, true);
+    s.floats.push({ text: `${w.card.front} — ${w.card.tr} · ${Math.min(n, DIVE_NEED)}/${DIVE_NEED}`, x: p.x, y: p.y - 40, t: 1.3, good: true });
+    diveBurst(p.x, p.y, true);
     if (!s.mute) playClip(clipFor(w.card, 'f'), w.card.front);
     if (n >= DIVE_NEED) {
       const i = s.active.findIndex(c => keyOf(c) === k);
       if (i >= 0) s.active.splice(i, 1);
       s.done.push(w.card);
       if (s.queue.length) s.active.push(s.queue.shift());
-      s.floats.push({ text: `✅ ${w.card.front} пройдено`, x: s.W / 2, y: s.H * 0.45, t: 1.6, good: true });
+      s.floats.push({ text: `✅ ${w.card.front} пройдено`, x: s.W / 2, y: s.H * 0.3, t: 1.6, good: true });
       s.words.forEach(o => { if (keyOf(o.card) === k) o.target = false; });
     }
     diveNewTask();
     if (!s.task) { diveHud(); return diveOver(); }
-  } else {
+  } else if (caught) {
+    s.words.splice(s.words.indexOf(w), 1);
     diveLose(w.card);
-    s.floats.push({ text: `−${DIVE_PENALTY} · ${w.card.front} — ${w.card.tr}`, x: w.x, y: w.y, t: 1.4, good: false });
-    diveBurst(w.x, w.y, false);
+    s.floats.push({ text: `−${DIVE_PENALTY} · ${w.card.front} — ${w.card.tr}`, x: p.x, y: p.y - 40, t: 1.4, good: false });
+    diveBurst(p.x, p.y, false);
+  } else if (w.target && s.task) {
+    // нужное слово проплыло мимо
+    diveLose(w.card);
+    s.floats.push({ text: `−${DIVE_PENALTY} · ${w.card.front} — ${w.card.tr}`, x: p.x, y: p.y - 40, t: 1.6, good: false });
+    w.target = false;
+    diveNewTask();
   }
   diveHud();
 }
@@ -3402,38 +3418,35 @@ function diveStep(now) {
   const s = dive;
   const dt = Math.min(0.05, (now - s.last) / 1000);
   s.last = now;
-  s.clock += dt; s.scroll += 22 * dt; s.shake = Math.max(0, s.shake - dt * 30);
-  // батискаф плывёт к цели
+  s.clock += dt; s.shake = Math.max(0, s.shake - dt * 30);
+  const v = s.speed * (1 + Math.min(0.6, s.hits / 80));   // скорость движения мира навстречу
+  // батискаф
   const sub = s.sub;
-  if (sub.kx || sub.ky) { sub.tx += (sub.kx || 0) * 320 * dt; sub.ty += (sub.ky || 0) * 320 * dt; }
-  sub.tx = Math.max(32, Math.min(s.W - 32, sub.tx)); sub.ty = Math.max(22, Math.min(s.sandY - 18, sub.ty));
-  const dx = sub.tx - sub.x, dy = sub.ty - sub.y, dist = Math.hypot(dx, dy);
-  const step = Math.min(dist, Math.max(260, dist * 9) * dt);
-  if (dist > 0.5) { sub.x += dx / dist * step; sub.y += dy / dist * step; }
-  sub.tilt += ((dist > 1 ? Math.max(-0.35, Math.min(0.35, dy / 120)) : 0) - sub.tilt) * Math.min(1, dt * 6);
-  sub.prop += dt * (8 + Math.min(20, dist / 6));
-  // пузыри и рыбы
-  for (const b of s.bubbles) { b.y -= b.v * dt; b.x += Math.sin(s.clock * 2 + b.ph) * 8 * dt; if (b.y < -6) Object.assign(b, diveBubble(s.W, s.H, false)); }
-  if (Math.random() < dt * 6) s.bubbles.push({ x: sub.x - 30, y: sub.y + diveRand(-4, 4), r: diveRand(1.5, 3), v: diveRand(30, 60), ph: Math.random() * 6, trail: true });
-  s.bubbles = s.bubbles.filter(b => !b.trail || b.y > -6);
-  for (const f of s.fish) { f.x += f.v * dt; if ((f.v > 0 && f.x > s.W + 40) || (f.v < 0 && f.x < -40)) Object.assign(f, diveFish(s.W, s.sandY, false)); }
+  if (sub.kx || sub.ky) { sub.tX += sub.kx * 1.6 * dt; sub.tY += sub.ky * 1.6 * dt; }
+  sub.tX = Math.max(-1, Math.min(1, sub.tX)); sub.tY = Math.max(-1, Math.min(1, sub.tY));
+  const dX = sub.tX - sub.X, dY = sub.tY - sub.Y, dist = Math.hypot(dX, dY);
+  const step = Math.min(dist, Math.max(1.4, dist * 9) * dt);
+  if (dist > 0.001) { sub.X += dX / dist * step; sub.Y += dY / dist * step; }
+  sub.roll += (Math.max(-0.4, Math.min(0.4, dX * 2.2)) - sub.roll) * Math.min(1, dt * 7);
+  sub.pitch += (Math.max(-1, Math.min(1, dY * 3)) - sub.pitch) * Math.min(1, dt * 7);
+  sub.prop += dt * 14;
+  // мир движется навстречу
+  s.ripple = (s.ripple + v * dt) % 0.8;
+  for (const d of s.decor) { d.z -= v * dt; if (d.z < -0.6) Object.assign(d, diveDecorItem(DIVE_ZMAX + diveRand(0.5, 2.5))); }
+  for (const m of s.motes) { m.z -= v * dt * 1.15; if (m.z < -0.5) Object.assign(m, diveMote(DIVE_ZMAX + diveRand(0, 1))); }
+  for (const f of s.fish) { f.X += f.v * dt; f.z -= v * dt * 0.35; if (f.z < 1.2 || Math.abs(f.X) > 3) Object.assign(f, diveFishItem(DIVE_ZMAX + diveRand(0, 1))); }
+  // пузырьки за винтом
+  if (Math.random() < dt * 14) s.trail.push({ X: sub.X + diveRand(-0.03, 0.03), Y: sub.Y + diveRand(-0.03, 0.05), z: 0.05, r: diveRand(1.5, 3) });
+  for (const b of s.trail) { b.z -= dt * 0.9; b.Y -= dt * 0.25; }
+  s.trail = s.trail.filter(b => b.z > -0.7);
   // слова
   s.spawnIn -= dt;
-  if (s.spawnIn <= 0 && s.words.length < s.maxWords) { if (diveSpawn()) s.spawnIn = 0.9 + Math.random() * 0.8; else s.spawnIn = 0.2; }
-  if (!s.words.some(w => w.target)) s.spawnIn = Math.min(s.spawnIn, 0.15);
+  if (s.spawnIn <= 0 && s.words.filter(w => w.z > 0).length < 5) { if (diveSpawn()) s.spawnIn = diveRand(1.0, 1.6) / (v / s.speed); else s.spawnIn = 0.15; }
+  if (!s.words.some(w => w.target && w.z > 0)) s.spawnIn = Math.min(s.spawnIn, 0.2);
   for (const w of s.words.slice()) {
-    w.x -= w.speed * dt;
-    const wy = w.y + Math.sin(s.clock * 1.6 + w.ph) * 3;
-    if (Math.abs(sub.x - w.x) < w.w / 2 + 24 && Math.abs(sub.y - wy) < w.h / 2 + 13) { diveCatch(w); if (s.over) return; continue; }
-    if (w.x + w.w / 2 < 0) {
-      s.words.splice(s.words.indexOf(w), 1);
-      if (w.target && s.task) {
-        diveLose(w.card);
-        s.floats.push({ text: `−${DIVE_PENALTY} · ${w.card.front} — ${w.card.tr}`, x: 70, y: w.y, t: 1.6, good: false });
-        diveNewTask();
-        diveHud();
-      }
-    }
+    w.z -= v * dt;
+    if (!w.judged && w.z <= 0) { diveJudge(w); if (s.over) return; continue; }
+    if (w.z < -0.7) s.words.splice(s.words.indexOf(w), 1);
   }
   for (const p of s.parts.slice()) { p.t -= dt; p.x += p.vx * dt; p.y += p.vy * dt; p.vx *= 1 - dt * 2; p.vy = p.vy * (1 - dt * 2) - 20 * dt; if (p.t <= 0) s.parts.splice(s.parts.indexOf(p), 1); }
   for (const r of s.rings.slice()) { r.t -= dt; if (r.t <= 0) s.rings.splice(s.rings.indexOf(r), 1); }
@@ -3444,95 +3457,120 @@ function diveStep(now) {
 function diveDraw() {
   const s = dive, c = s.ctx;
   if (!c.fillRect) return;
-  const W = s.W, H = s.H, sy = s.sandY, now = s.clock;
+  const W = s.W, H = s.H, now = s.clock;
   c.save();
   if (s.shake > 0.3) c.translate((Math.random() - 0.5) * s.shake, (Math.random() - 0.5) * s.shake);
-  // вода
-  const sea = c.createLinearGradient(0, 0, 0, H);
-  sea.addColorStop(0, '#36c5e0'); sea.addColorStop(0.45, '#1784b8'); sea.addColorStop(1, '#0a3463');
-  c.fillStyle = sea; c.fillRect(-12, -12, W + 24, H + 24);
-  // лучи света сверху
-  for (let i = 0; i < 4; i++) {
-    const x = (i + 0.5) * W / 4 + Math.sin(now * 0.4 + i * 1.7) * 24, w = 26 + i % 2 * 18;
-    const g = c.createLinearGradient(0, 0, 0, H * 0.8);
-    g.addColorStop(0, 'rgba(255,255,255,.18)'); g.addColorStop(1, 'rgba(255,255,255,0)');
-    c.fillStyle = g; c.beginPath(); c.moveTo(x - w / 2, 0); c.lineTo(x + w / 2, 0); c.lineTo(x + w * 1.8 + 30, H * 0.8); c.lineTo(x + w * 0.2 + 30, H * 0.8); c.closePath(); c.fill();
+  // вода над дном и песчаное дно, уходящее к горизонту
+  c.fillStyle = s.grad ? s.grad.sea : '#1b86b8'; c.fillRect(-12, -12, W + 24, s.vy + 13);
+  c.fillStyle = s.grad ? s.grad.floor : '#5d9fa6'; c.fillRect(-12, s.vy, W + 24, H - s.vy + 12);
+  if (s.grad) { c.fillStyle = s.grad.glow; c.fillRect(0, 0, W, H); }
+  c.fillStyle = 'rgba(150,225,245,.18)'; c.fillRect(0, s.vy - 10, W, 20);
+  // лучи света сверху, сходятся к глубине
+  c.fillStyle = 'rgba(255,255,255,.07)';
+  for (let i = 0; i < 5; i++) {
+    const x = (i + 0.5) * W / 5 + Math.sin(now * 0.35 + i * 1.9) * 18;
+    c.beginPath(); c.moveTo(x - 16, 0); c.lineTo(x + 16, 0); c.lineTo(s.cx + (x - s.cx) * 0.25 + 6, s.vy); c.lineTo(s.cx + (x - s.cx) * 0.25 - 6, s.vy); c.closePath(); c.fill();
   }
-  // рыбы (фон)
-  for (const f of s.fish) diveDrawFish(c, f, now);
-  // песок
-  c.fillStyle = '#e7cf93'; c.beginPath(); c.moveTo(-12, H + 12);
-  for (let x = -12; x <= W + 12; x += 12) c.lineTo(x, sy + 4 + Math.sin((x + s.scroll * 0.6) / 37) * 4);
-  c.lineTo(W + 12, H + 12); c.closePath(); c.fill();
-  c.fillStyle = 'rgba(180,140,80,.35)';
-  for (let i = 0; i < 18; i++) { const x = ((i * 53 - s.scroll * 0.6) % (W + 40) + W + 40) % (W + 40) - 20; c.fillRect(x, sy + 14 + (i * 7) % 14, 3, 2); }
-  // кораллы и водоросли
-  const span = s.decor.span;
-  for (const d of s.decor.items) {
-    const x = ((d.x - s.scroll) % span + span) % span - 40;
-    if (x < -60 || x > W + 60) continue;
-    const by = sy + 8;
-    if (d.k === 'weed') {
-      c.strokeStyle = d.c; c.lineWidth = 5; c.lineCap = 'round';
-      for (let j = -1; j <= 1; j += 2) {
-        c.beginPath(); c.moveTo(x + j * 4, by);
-        const sw = Math.sin(now * 1.3 + d.ph + j) * 10;
-        c.quadraticCurveTo(x + j * 4 + sw, by - d.h * 0.5, x + j * 6 + sw * 1.6, by - d.h * (j > 0 ? 1 : 0.8)); c.stroke();
-      }
-    } else if (d.k === 'coral') {
-      c.strokeStyle = d.c; c.lineCap = 'round';
-      for (const [x1, y1, x2, y2, lw] of d.segs) { c.lineWidth = lw; c.beginPath(); c.moveTo(x + x1, by + y1); c.lineTo(x + x2, by + y2); c.stroke(); }
-    } else if (d.k === 'fan') {
-      c.fillStyle = d.c; c.globalAlpha = 0.85; c.beginPath(); c.moveTo(x, by); c.arc(x, by, d.r, Math.PI * 1.1, Math.PI * 1.9); c.closePath(); c.fill();
-      c.globalAlpha = 1; c.strokeStyle = 'rgba(255,255,255,.35)'; c.lineWidth = 1;
-      for (let a = 1.15; a < 1.9; a += 0.15) { c.beginPath(); c.moveTo(x, by); c.lineTo(x + Math.cos(a * Math.PI) * d.r, by + Math.sin(a * Math.PI) * d.r); c.stroke(); }
-    } else {
-      c.fillStyle = '#7d8aa0'; c.beginPath(); if (c.ellipse) c.ellipse(x, by, d.r * 1.3, d.r * 0.8, 0, Math.PI, 0); else c.arc(x, by, d.r, Math.PI, 0); c.closePath(); c.fill();
-    }
+  // песчаная рябь бежит навстречу
+  c.strokeStyle = 'rgba(255,245,215,.35)'; c.lineWidth = 1;
+  for (let z = DIVE_ZMAX + 2 - s.ripple; z > -0.5; z -= 0.8) {
+    const p = diveP(0, DIVE_FLOOR, z); if (p.y > H + 4) continue;
+    c.globalAlpha = Math.min(0.6, p.k * 0.9);
+    c.beginPath(); c.moveTo(0, p.y); c.lineTo(W, p.y + Math.sin(z * 3) * 2); c.stroke();
   }
-  // пузыри
-  c.strokeStyle = 'rgba(255,255,255,.55)'; c.lineWidth = 1;
-  for (const b of s.bubbles) { c.beginPath(); c.arc(b.x, b.y, b.r, 0, Math.PI * 2); c.stroke(); }
-  // слова в облачках-пузырях
-  c.textAlign = 'center'; c.textBaseline = 'middle';
-  for (const w of s.words) {
-    const x = w.x, y = w.y + Math.sin(now * 1.6 + w.ph) * 3, bx = x - w.w / 2, by = y - w.h / 2;
-    c.shadowColor = 'rgba(160,240,255,.6)'; c.shadowBlur = 12;
-    const bg = c.createLinearGradient(0, by, 0, by + w.h);
-    bg.addColorStop(0, '#ffffff'); bg.addColorStop(1, '#d9f4ff');
-    c.fillStyle = bg; shootRound(c, bx, by, w.w, w.h, w.h / 2); c.fill();
-    c.shadowBlur = 0; c.shadowColor = 'transparent';
-    c.strokeStyle = '#6cc9e8'; c.lineWidth = 1.5; c.stroke();
-    c.fillStyle = 'rgba(255,255,255,.75)'; shootRound(c, bx + 4, by + 2, w.w - 8, w.h * 0.35, w.h * 0.18); c.fill();
-    c.fillStyle = '#0c2d4a'; c.font = `700 ${w.size}px system-ui, sans-serif`;
-    c.fillText(w.card.front, x, y + 1);
+  c.globalAlpha = 1;
+  // всё, что дальше батискафа, рисуем от дальнего к ближнему
+  const items = [];
+  for (const d of s.decor) if (d.z > -0.5) items.push([d.z, 0, d]);
+  for (const f of s.fish) items.push([f.z, 1, f]);
+  for (const w of s.words) if (w.z > 0) items.push([w.z, 2, w]);
+  items.sort((a, b) => b[0] - a[0]);
+  for (const [, kind, o] of items) {
+    if (kind === 0) diveDrawDecor(c, o, now);
+    else if (kind === 1) diveDrawFish(c, o, now);
+    else diveDrawWord(c, o, now);
   }
-  // искры и кольца
+  // планктон: точки летят навстречу, дают ощущение скорости
+  c.fillStyle = '#ffffff';
+  for (const m of s.motes) {
+    const p = diveP(m.X, m.Y, m.z); if (p.x < -4 || p.x > W + 4 || p.y < -4 || p.y > H + 4) continue;
+    c.globalAlpha = Math.min(0.7, p.k * 0.8); c.fillRect(p.x, p.y, 1 + p.k * 1.6, 1 + p.k * 1.6);
+  }
+  c.globalAlpha = 1;
+  diveDrawSub(c, s);
+  // слова, уже проплывшие мимо батискафа (ближе камеры), и пузырьки
+  c.strokeStyle = 'rgba(255,255,255,.7)'; c.lineWidth = 1;
+  for (const b of s.trail) { const p = diveP(b.X, b.Y, b.z); c.beginPath(); c.arc(p.x, p.y, b.r * p.k, 0, Math.PI * 2); c.stroke(); }
+  for (const w of s.words) if (w.z <= 0) diveDrawWord(c, w, now);
   for (const r of s.rings) {
     const k = 1 - r.t / r.life;
     c.globalAlpha = Math.max(0, 1 - k); c.strokeStyle = r.color; c.lineWidth = 3;
-    c.beginPath(); c.arc(r.x, r.y, 8 + k * 38, 0, Math.PI * 2); c.stroke();
+    c.beginPath(); c.arc(r.x, r.y, 10 + k * 46, 0, Math.PI * 2); c.stroke();
   }
   for (const p of s.parts) { c.globalAlpha = Math.max(0, p.t / p.life); c.fillStyle = p.color; c.beginPath(); c.arc(p.x, p.y, p.r, 0, Math.PI * 2); c.fill(); }
   c.globalAlpha = 1;
-  diveDrawSub(c, s.sub);
-  // перевод после наплыва
-  c.font = '700 14px system-ui, sans-serif';
+  c.textAlign = 'center'; c.textBaseline = 'middle'; c.font = '700 14px system-ui, sans-serif';
   for (const f of s.floats) {
     c.globalAlpha = Math.max(0, Math.min(1, f.t * 1.5));
     const tw = (c.measureText ? c.measureText(f.text).width : 100) + 18;
-    const fx = Math.max(tw / 2 + 4, Math.min(W - tw / 2 - 4, f.x));
+    const fx = Math.max(tw / 2 + 4, Math.min(W - tw / 2 - 4, f.x)), fy = Math.max(16, f.y);
     c.fillStyle = f.good ? 'rgba(46,160,96,.95)' : 'rgba(214,72,72,.95)';
-    shootRound(c, fx - tw / 2, f.y - 14, tw, 28, 14); c.fill();
-    c.fillStyle = '#fff'; c.fillText(f.text, fx, f.y + 1);
+    shootRound(c, fx - tw / 2, fy - 14, tw, 28, 14); c.fill();
+    c.fillStyle = '#fff'; c.fillText(f.text, fx, fy + 1);
   }
   c.globalAlpha = 1;
   c.restore();
 }
 
+function diveFog(k) { return Math.max(0, Math.min(1, (k - 0.22) * 2.2)); }   // дальнее тонет в синеве
+
+function diveDrawWord(c, w, now) {
+  const s = dive, p = diveP(w.X, w.Y + Math.sin(now * 1.5 + w.ph0) * 0.02, w.z), k = p.k;
+  const fs = DIVE_FONT * k; if (fs < 3) return;
+  const pw = w.pw * k, ph = w.ph * k;
+  c.globalAlpha = w.z > 0 ? Math.min(1, (DIVE_ZMAX - w.z) / 1.0) * Math.max(0.35, diveFog(k)) : Math.max(0, 1 + w.z / 0.7);
+  c.fillStyle = 'rgba(170,240,255,.35)'; shootRound(c, p.x - pw / 2 - 4 * k, p.y - ph / 2 - 4 * k, pw + 8 * k, ph + 8 * k, (ph + 8 * k) / 2); c.fill();
+  c.fillStyle = '#f4fcff'; shootRound(c, p.x - pw / 2, p.y - ph / 2, pw, ph, ph / 2); c.fill();
+  c.strokeStyle = '#5bc0e3'; c.lineWidth = Math.max(1, 2 * k); c.stroke();
+  c.fillStyle = 'rgba(255,255,255,.8)'; shootRound(c, p.x - pw / 2 + 5 * k, p.y - ph / 2 + 3 * k, pw - 10 * k, ph * 0.32, ph * 0.16); c.fill();
+  c.fillStyle = '#0c2d4a'; c.font = `700 ${fs}px system-ui, sans-serif`; c.textAlign = 'center'; c.textBaseline = 'middle';
+  c.fillText(w.card.front, p.x, p.y + 1 * k);
+  c.globalAlpha = 1;
+}
+
+function diveDrawDecor(c, d, now) {
+  const s = dive, p = diveP(d.X, DIVE_FLOOR, d.z), k = p.k, u = s.ky * k;   // u — пикселей на единицу мира
+  if (p.y > s.H + 80 || p.x < -150 || p.x > s.W + 150) return;
+  c.globalAlpha = diveFog(k) * Math.max(0, Math.min(1, (d.z + 0.2) / 0.8));   // близкие кораллы плавно исчезают
+  if (d.k === 'weed') {
+    c.strokeStyle = d.c; c.lineWidth = Math.max(1, 0.07 * u); c.lineCap = 'round';
+    for (let j = -1; j <= 1; j += 2) {
+      const sw = Math.sin(now * 1.3 + d.ph + j) * 0.12 * u;
+      c.beginPath(); c.moveTo(p.x + j * 0.05 * u, p.y);
+      c.quadraticCurveTo(p.x + j * 0.05 * u + sw, p.y - d.h * 0.5 * u, p.x + j * 0.08 * u + sw * 1.6, p.y - d.h * (j > 0 ? 1 : 0.8) * u); c.stroke();
+    }
+  } else if (d.k === 'coral') {
+    c.strokeStyle = d.c; c.lineCap = 'round';
+    for (const [x1, y1, x2, y2, lw] of d.segs) { c.lineWidth = Math.max(1, lw * u); c.beginPath(); c.moveTo(p.x + x1 * u, p.y + y1 * u); c.lineTo(p.x + x2 * u, p.y + y2 * u); c.stroke(); }
+  } else if (d.k === 'fan') {
+    const r = d.r * u;
+    c.fillStyle = d.c; c.beginPath(); c.moveTo(p.x, p.y); c.arc(p.x, p.y, r, Math.PI * 1.1, Math.PI * 1.9); c.closePath(); c.fill();
+    c.strokeStyle = 'rgba(255,255,255,.35)'; c.lineWidth = 1;
+    for (let a = 1.18; a < 1.9; a += 0.18) { c.beginPath(); c.moveTo(p.x, p.y); c.lineTo(p.x + Math.cos(a * Math.PI) * r, p.y + Math.sin(a * Math.PI) * r); c.stroke(); }
+  } else {
+    const r = d.r * u;
+    c.fillStyle = '#7d8aa0'; c.beginPath();
+    if (c.ellipse) c.ellipse(p.x, p.y, r * 1.3, r * 0.8, 0, Math.PI, 0); else c.arc(p.x, p.y, r, Math.PI, 0);
+    c.closePath(); c.fill();
+  }
+  c.globalAlpha = 1;
+}
+
 function diveDrawFish(c, f, now) {
-  const dir = f.v > 0 ? 1 : -1, s = f.s, y = f.y + Math.sin(now * 2 + f.ph) * 4, wag = Math.sin(now * 8 + f.ph) * 0.25;
-  c.save(); c.translate(f.x, y); c.scale(dir * s, s); c.globalAlpha = 0.9;
+  const s = dive, p = diveP(f.X, f.Y + Math.sin(now * 2 + f.ph) * 0.04, f.z), u = s.ky * p.k * f.sz / 10;
+  if (p.x < -40 || p.x > s.W + 40) return;
+  const dir = f.v > 0 ? 1 : -1, wag = Math.sin(now * 8 + f.ph) * 0.25;
+  c.save(); c.translate(p.x, p.y); c.scale(dir * u, u); c.globalAlpha = Math.max(0.15, diveFog(p.k)) * 0.95;
   c.fillStyle = f.c[0];
   c.beginPath(); c.moveTo(-12, 0); c.lineTo(-22, -8 + wag * 10); c.lineTo(-22, 8 + wag * 10); c.closePath(); c.fill();
   c.beginPath(); if (c.ellipse) c.ellipse(0, 0, 14, 8, 0, 0, Math.PI * 2); else c.arc(0, 0, 10, 0, Math.PI * 2); c.fill();
@@ -3542,36 +3580,42 @@ function diveDrawFish(c, f, now) {
   c.restore(); c.globalAlpha = 1;
 }
 
-// Батискаф: жёлтый корпус, иллюминатор, рубка, винт сзади и фонарь спереди
-function diveDrawSub(c, sub) {
-  c.save(); c.translate(sub.x, sub.y); c.rotate(sub.tilt);
-  // луч фонаря
-  const lg = c.createLinearGradient(26, 0, 110, 0);
-  lg.addColorStop(0, 'rgba(255,250,200,.45)'); lg.addColorStop(1, 'rgba(255,250,200,0)');
-  c.fillStyle = lg; c.beginPath(); c.moveTo(26, -3); c.lineTo(110, -26); c.lineTo(110, 26); c.lineTo(26, 3); c.closePath(); c.fill();
-  // винт
-  c.fillStyle = '#6b7380'; c.fillRect(-36, -3, 8, 6);
-  const pv = Math.abs(Math.sin(sub.prop)) * 11 + 2;
-  c.fillStyle = '#c9ced6'; c.beginPath(); if (c.ellipse) c.ellipse(-38, 0, 3, pv, 0, 0, Math.PI * 2); else c.arc(-38, 0, 4, 0, Math.PI * 2); c.fill();
-  // рубка
-  c.fillStyle = '#e8a91a'; shootRound(c, -8, -24, 20, 12, 4); c.fill();
-  c.fillStyle = '#6b7380'; c.fillRect(1, -31, 3, 8);
+// Батискаф со спины: круглый жёлтый корпус, кольцо и винт по центру, крылья по бокам,
+// киль сверху, огоньки на концах крыльев, лучи фонарей вперёд
+function diveDrawSub(c, s) {
+  const sub = s.sub, x = s.cx + sub.X * s.kx, y = s.cy0 + sub.Y * s.ky;
+  // тень-ореол
+  c.fillStyle = 'rgba(0,30,60,.25)'; c.beginPath(); if (c.ellipse) c.ellipse(x, y + 30, 34, 8, 0, 0, Math.PI * 2); else c.arc(x, y + 30, 20, 0, Math.PI * 2); c.fill();
+  c.save(); c.translate(x, y); c.rotate(sub.roll);
+  // лучи фонарей вперёд, к глубине
+  const dxv = (s.cx - x) * 0.4, dyv = (s.vy - y) * 0.4;
+  c.fillStyle = 'rgba(255,250,200,.16)';
+  for (const sx of [-18, 18]) { c.beginPath(); c.moveTo(sx - 4, -6); c.lineTo(sx + 4, -6); c.lineTo(sx * 0.4 + dxv + 22, dyv - 10); c.lineTo(sx * 0.4 + dxv - 22, dyv - 10); c.closePath(); c.fill(); }
+  // крылья
+  c.fillStyle = '#d48c10';
+  c.beginPath(); c.moveTo(-24, 2); c.lineTo(-50, 6); c.lineTo(-50, 12); c.lineTo(-22, 12); c.closePath(); c.fill();
+  c.beginPath(); c.moveTo(24, 2); c.lineTo(50, 6); c.lineTo(50, 12); c.lineTo(22, 12); c.closePath(); c.fill();
+  c.fillStyle = '#ff5252'; c.beginPath(); c.arc(-50, 9, 2.6, 0, Math.PI * 2); c.fill();
+  c.fillStyle = '#4cff8a'; c.beginPath(); c.arc(50, 9, 2.6, 0, Math.PI * 2); c.fill();
+  // киль
+  c.fillStyle = '#e8a91a'; c.beginPath(); c.moveTo(-5, -22); c.lineTo(5, -22); c.lineTo(3, -40); c.lineTo(-3, -40); c.closePath(); c.fill();
   // корпус
-  const bg = c.createLinearGradient(0, -16, 0, 16);
-  bg.addColorStop(0, '#ffe27a'); bg.addColorStop(0.6, '#f7b928'); bg.addColorStop(1, '#d48c10');
-  c.fillStyle = bg; c.beginPath(); if (c.ellipse) c.ellipse(0, 0, 30, 16, 0, 0, Math.PI * 2); else c.arc(0, 0, 20, 0, Math.PI * 2); c.fill();
-  c.strokeStyle = 'rgba(120,70,0,.45)'; c.lineWidth = 1.5; c.stroke();
-  // заклёпки
-  c.fillStyle = 'rgba(120,70,0,.5)';
-  for (let i = -2; i <= 2; i++) { c.beginPath(); c.arc(i * 9 - 4, 10, 1.3, 0, Math.PI * 2); c.fill(); }
-  // иллюминатор
-  c.fillStyle = '#9aa3ad'; c.beginPath(); c.arc(11, -2, 9, 0, Math.PI * 2); c.fill();
-  const gg = c.createRadialGradient(9, -5, 1, 11, -2, 7);
-  gg.addColorStop(0, '#e6fbff'); gg.addColorStop(1, '#3fb1d9');
-  c.fillStyle = gg; c.beginPath(); c.arc(11, -2, 6.5, 0, Math.PI * 2); c.fill();
-  c.fillStyle = 'rgba(255,255,255,.8)'; c.beginPath(); c.arc(8.5, -4.5, 1.8, 0, Math.PI * 2); c.fill();
-  // фонарь
-  c.fillStyle = '#fff6c4'; c.beginPath(); c.arc(28, 0, 3, 0, Math.PI * 2); c.fill();
+  const bg = c.createRadialGradient ? c.createRadialGradient(-8, -10, 4, 0, 0, 30) : null;
+  if (bg) { bg.addColorStop(0, '#fff0a0'); bg.addColorStop(0.55, '#f7b928'); bg.addColorStop(1, '#c47e0c'); }
+  c.fillStyle = bg || '#f7b928'; c.beginPath(); c.arc(0, 0, 28, 0, Math.PI * 2); c.fill();
+  c.strokeStyle = 'rgba(120,70,0,.5)'; c.lineWidth = 1.5; c.stroke();
+  // заклёпки по кругу
+  c.fillStyle = 'rgba(120,70,0,.55)';
+  for (let i = 0; i < 10; i++) { const a = i / 10 * Math.PI * 2; c.beginPath(); c.arc(Math.cos(a) * 22, Math.sin(a) * 22, 1.3, 0, Math.PI * 2); c.fill(); }
+  // кольцо винта и винт
+  c.fillStyle = '#5b6470'; c.beginPath(); c.arc(0, 0, 14, 0, Math.PI * 2); c.fill();
+  c.fillStyle = '#2d333b'; c.beginPath(); c.arc(0, 0, 11, 0, Math.PI * 2); c.fill();
+  c.fillStyle = '#c9ced6';
+  for (let i = 0; i < 3; i++) {
+    const a = sub.prop + i * Math.PI * 2 / 3;
+    c.beginPath(); c.moveTo(0, 0); c.lineTo(Math.cos(a - 0.35) * 10, Math.sin(a - 0.35) * 10); c.lineTo(Math.cos(a + 0.2) * 10, Math.sin(a + 0.2) * 10); c.closePath(); c.fill();
+  }
+  c.fillStyle = '#e8a91a'; c.beginPath(); c.arc(0, 0, 3, 0, Math.PI * 2); c.fill();
   c.restore();
 }
 
@@ -3582,7 +3626,7 @@ function diveOver() {
   if (record) store.set(diveBestKey(), s.score);
   $('rushBody').innerHTML = `<div class="rush-card rush-intro">
       <div class="rush-big">${all ? '🎉 Все слова пройдены!' : record ? '🏆 Новый рекорд!' : 'Погружение окончено'}</div>
-      <div class="rush-stats"><div><b>${s.score}</b><span>очков</span></div><div><b>${s.hits}</b><span>верных</span></div><div><b>${s.mistakes}</b><span>ошибок</span></div><div><b>${s.maxCombo}</b><span>лучшее комбо</span></div></div>
+      <div class="rush-stats"><div><b>${s.score}</b><span>очков</span></div><div><b>${s.hits}</b><span>поймано</span></div><div><b>${s.mistakes}</b><span>ошибок</span></div><div><b>${s.maxCombo}</b><span>лучшее комбо</span></div></div>
       ${all && record ? '<div class="dlg-ru">🏆 И это новый рекорд!</div>' : record ? '' : `<div class="dlg-ru">Рекорд: <b>${best}</b></div>`}
       <div class="dlg-ru">Пройдено слов (по ${DIVE_NEED} раз): <b>${s.done.length} из ${s.total}</b>${s.done.length ? ': ' + s.done.map(c => esc(c.front)).join(', ') : ''}</div>
       ${s.missed.length ? `<div class="rush-missed"><div class="dlg-who">Ошибки</div>${s.missed.map(m => `<div class="rush-miss"><b>${esc(m.front)}</b> <button class="spk" data-rush="say" data-src="${esc(clipFor(m, 'f') || '')}" data-text="${esc(m.front)}">🔊</button> — ${esc(m.tr)}</div>`).join('')}</div>` : ''}
@@ -3591,8 +3635,8 @@ function diveOver() {
     </div>`;
 }
 
-// Управление пальцем: движение пальца двигает батискаф на столько же (с небольшим усилением),
-// короткий тап без движения — батискаф плывёт в это место.
+// Управление пальцем: движение пальца сдвигает батискаф на столько же (с усилением 1.3),
+// короткий тап без движения — батискаф плывёт в эту точку.
 function diveXY(e) {
   const s = dive, r = $('diveCv').getBoundingClientRect();
   return [(e.clientX - r.left) * (s.W / (r.width || s.W)), (e.clientY - r.top) * (s.H / (r.height || s.H))];
@@ -3603,7 +3647,7 @@ $('rushBody').addEventListener('pointerdown', e => {
   try { e.target.setPointerCapture(e.pointerId); } catch (err) {}
   const [x, y] = diveXY(e);
   dive.drag = e.pointerId;
-  dive.start = { fx: x, fy: y, sx: dive.sub.tx, sy: dive.sub.ty, t: performance.now(), moved: false };
+  dive.start = { fx: x, fy: y, sX: dive.sub.tX, sY: dive.sub.tY, moved: false };
 });
 $('rushBody').addEventListener('pointermove', e => {
   const s = dive;
@@ -3611,14 +3655,17 @@ $('rushBody').addEventListener('pointermove', e => {
   const [x, y] = diveXY(e), st = s.start;
   if (!st.moved && Math.hypot(x - st.fx, y - st.fy) < 8) return;
   st.moved = true;
-  s.sub.tx = st.sx + (x - st.fx) * 1.3;
-  s.sub.ty = st.sy + (y - st.fy) * 1.3;
+  s.sub.tX = st.sX + (x - st.fx) * 1.3 / s.kx;
+  s.sub.tY = st.sY + (y - st.fy) * 1.3 / s.ky;
 });
 ['pointerup', 'pointercancel'].forEach(ev => $('rushBody').addEventListener(ev, e => {
   const s = dive;
   if (!s || s.drag !== e.pointerId) return;
   const st = s.start; s.drag = null; s.start = null;
-  if (ev === 'pointerup' && st && !st.moved && !s.over && !s.paused) { const [x, y] = diveXY(e); s.sub.tx = x; s.sub.ty = y; }
+  if (ev === 'pointerup' && st && !st.moved && !s.over && !s.paused) {
+    const [x, y] = diveXY(e);
+    s.sub.tX = (x - s.cx) / s.kx; s.sub.tY = (y - s.cy0) / s.ky;
+  }
 }));
 $('rushBody').addEventListener('click', e => {
   const b = e.target.closest('[data-dive]');
