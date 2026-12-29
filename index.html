@@ -268,6 +268,8 @@
   .list-head h2 { flex: 1; margin: 0 4px !important; }
   .list-head button { padding: 7px 12px; font-size: 14px; border-radius: 12px; }
   #topicDetail.selecting .ph-item { cursor: pointer; }
+  #topicDetail.selecting .ph-item.done { cursor: default; }
+  #topicDetail.selecting .ph-item.done .chk { visibility: hidden; }
   .chk {
     flex: 0 0 26px; width: 26px; height: 26px; border-radius: 50%; border: 2px solid var(--line);
     display: grid; place-items: center; font-size: 14px; color: transparent;
@@ -466,7 +468,7 @@
     <button class="menu-btn" id="goTest" data-ico="🧠">Тест</button>
     <button class="menu-btn" id="goAdd" data-ico="➕">Добавить</button>
     <button class="menu-btn hidden" id="goSync" data-ico="☁️">Включить синхронизацию</button>
-    <div class="ver">версия 2026-12-25b</div>
+    <div class="ver">версия 2026-12-29a</div>
   </div>
 
   <!-- Добавить: ИИ делает карточку и/или фразу из любого текста -->
@@ -1139,16 +1141,17 @@ function renderList() {
   const hint = document.createElement('div');
   hint.className = 'list-hint';
   const total = curDeck.cards.length;
-  if (selDraft) hint.textContent = `Отметь слова и нажми «Ок». Выбрано ${selDraft.size} из ${total}. Ничего не выбрано — учатся все.`;
+  const openN = curDeck.cards.filter(c => !learned.has(keyOf(c))).length;
+  if (selDraft) hint.textContent = `Отметь слова и нажми «Ок». Выбрано ${selDraft.size} из ${openN} невыученных, выученные серые. Ничего не выбрано — учатся все.`;
   else hint.textContent = (selected.size ? `Для изучения выбрано ${cards.length} из ${total} · ` : '') + '← влево — выучено, вправо → — вернуть';
   topBar.appendChild(hint);
   const rest = curDeck.cards.filter(c => !learned.has(keyOf(c)));
   const done = curDeck.cards.filter(c => learned.has(keyOf(c)));
-  (selDraft ? curDeck.cards : [...rest, ...done]).forEach(c => {
+  [...rest, ...done].forEach(c => {
     const row = document.createElement('div');
     const k = keyOf(c);
-    const isSel = !selDraft && selected.size > 0 && selected.has(k);
-    row.className = 'ph-item' + (!selDraft && learned.has(k) ? ' done' : '') + (selDraft && selDraft.has(k) ? ' pick' : '') + (isSel ? ' sel' : '');
+    const isSel = !selDraft && selected.size > 0 && selected.has(k) && !learned.has(k);
+    row.className = 'ph-item' + (learned.has(k) ? ' done' : '') + (selDraft && selDraft.has(k) ? ' pick' : '') + (isSel ? ' sel' : '');
     row.dataset.key = k;
     row.innerHTML = (selDraft ? '<span class="chk">✓</span>' : '') + `<div class="ph-text"><div class="ph-pt">${esc(c.front)}${isSel ? '<span class="sel-tag">учу</span>' : ''}</div><div class="ph-tl">${esc(translitOf(c))}</div><div class="ph-tr">${esc(c.tr)}</div></div>${selDraft ? '' : `<button class="fav-star${isFav(c) ? ' on' : ''}" data-act="favRow" data-id="${esc(favId(c))}" aria-label="Избранное">${isFav(c) ? '★' : '☆'}</button>`}<button class="spk" data-src="${esc(clipFor(c, 'f') || '')}">🔊</button>`;
     d.appendChild(row);
@@ -1192,7 +1195,7 @@ function resume() {
 }
 
 function setLearned(key, on) {
-  if (on) learned.add(key); else learned.delete(key);
+  if (on) { learned.add(key); unselectLearned(key); } else learned.delete(key);
   saveLearned();
   if (on) { memLearned(topicId(), key); logActivity(); } else memForget(topicId(), [key]);
   rebuildQueue();
@@ -1205,12 +1208,19 @@ function deckCards() {
   return a.length ? a : curDeck.cards;
 }
 function saveSelected() { store.set('pt-sel-' + topicId(), [...selected]); }
+// Выученное слово снимается с изучения: при следующем выборе слов оно не отмечено и не мешает выбрать новые.
+// Слова, которые учишь сейчас, остаются на экране до конца занятия; набор пересчитается при следующем открытии темы.
+function unselectLearned(key) {
+  if (selected.delete(key)) saveSelected();
+}
 
 function selAction(act) {
+  // выбрать можно только невыученные слова
+  const open = curDeck.cards.map(keyOf).filter(k => !learned.has(k));
   if (act === 'start') {
-    selDraft = new Set(curDeck.cards.map(keyOf).filter(k => selected.has(k)));
+    selDraft = new Set(open.filter(k => selected.has(k)));
   } else if (act === 'all') {
-    selDraft = selDraft.size === curDeck.cards.length ? new Set() : new Set(curDeck.cards.map(keyOf));
+    selDraft = selDraft.size === open.length ? new Set() : new Set(open);
   } else if (act === 'ok') {
     selected = selDraft;
     selDraft = null;
@@ -1233,6 +1243,7 @@ listEl.addEventListener('click', e => {
   const row = e.target.closest('.ph-item');
   if (!row) return;
   const k = row.dataset.key;
+  if (learned.has(k)) return toast('Это слово уже выучено. Вернуть его в изучение можно свайпом вправо.');
   if (selDraft.has(k)) selDraft.delete(k); else selDraft.add(k);
   renderList();
 });
@@ -1500,6 +1511,7 @@ function markLearned() {
   if (!c) return;
   learned.add(keyOf(c));
   saveLearned();
+  unselectLearned(keyOf(c));
   memLearned(topicId(), keyOf(c));
   logActivity();
   toast('✓ Выучено · ждёт повтора в «Тесте»');
@@ -1666,8 +1678,12 @@ function streakDays() {
 function switchStage() {
   selected = new Set(store.get('pt-sel-' + topicId(), []));
   selDraft = null;
-  cards = deckCards();
   learned = new Set(store.get('pt-learned-' + topicId(), []));
+  // выученные раньше слова больше не считаются выбранными для изучения
+  const before = selected.size;
+  learned.forEach(k => selected.delete(k));
+  if (selected.size !== before) saveSelected();
+  cards = deckCards();
   overrides = store.get('pt-assoc-' + topicId(), {});
   fastCounts = store.get('pt-fast-' + topicId(), {});
   shownCard = null;
