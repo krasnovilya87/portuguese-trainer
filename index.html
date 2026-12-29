@@ -498,7 +498,7 @@
     <button class="menu-btn" id="goTest" data-ico="🧠">Тест</button>
     <button class="menu-btn" id="goAdd" data-ico="➕">Добавить</button>
     <button class="menu-btn hidden" id="goSync" data-ico="☁️">Включить синхронизацию</button>
-    <div class="ver">версия 2026-12-29e</div>
+    <div class="ver">версия 2026-12-29f</div>
   </div>
 
   <!-- Режим «Игра» внутри темы: Word Rush по словам, которые учишь -->
@@ -2570,7 +2570,7 @@ function rushMenu() {
     </div>
     <div class="rush-card rush-intro">
       <div class="rush-big">🎯 Word Shooter</div>
-      <div class="dlg-ru">Сверху падают слова по-португальски, внизу задание по-русски. Веди пальцем, танк едет следом, и стреляй кнопкой «Огонь» или тапом по слову. Раунд 75 секунд. За верное попадание очки и комбо, за ошибку минус 5 очков.</div>
+      <div class="dlg-ru">Сверху падают слова по-португальски, над полем задание по-русски. Веди пальцем, танк едет следом. Стреляй тапом по танку или прямо по слову. Раунд 75 секунд. За верное попадание очки и комбо, за ошибку минус 5 очков.</div>
       ${bestSh ? `<div class="dlg-ru">Рекорд в этой теме: <b>${bestSh}</b></div>` : ''}
       ${list.length ? '<button class="primary" data-shoot="start">Играть</button>' : ''}
     </div>`;
@@ -2699,8 +2699,7 @@ function shootStart() {
     </div>
     <div class="shoot-task"><span>Попади в слово</span><b id="shTask"></b></div>
     <canvas id="shootCv" class="shoot-cv"></canvas>
-    <div class="shoot-ctl"><button class="primary" data-shoot="fire">🔥 Огонь</button></div>
-    <div class="dlg-ru shoot-hint">Веди пальцем по полю, танк едет следом. Можно тапнуть прямо по слову.</div>`;
+    <div class="dlg-ru shoot-hint">Веди пальцем по полю, танк едет следом. Тапни по танку, чтобы выстрелить вверх, или прямо по слову.</div>`;
   const cv = $('shootCv');
   const W = Math.max(280, Math.floor($('rushBody').clientWidth || 340));
   const H = Math.round(Math.max(300, Math.min(window.innerHeight * 0.55, 520)));
@@ -2714,7 +2713,7 @@ function shootStart() {
     tank: { x: W / 2, tx: W / 2, angle: -Math.PI / 2, dir: 0, recoil: 0, flash: 0, wheel: 0 },
     stars: Array.from({ length: Math.round(W * H / 2600) }, () => ({ x: Math.random() * W, y: Math.random() * (H - 90), r: Math.random() < 0.15 ? 2 : 1, tw: 1 + Math.random() * 2.5, ph: Math.random() * 6 })),
     hills: shootHills(W, H - 46),
-    task: null, lastTask: null, score: 0, combo: 0, maxCombo: 0, mistakes: 0, hits: 0, missed: [], drag: null,
+    task: null, lastTask: null, score: 0, combo: 0, maxCombo: 0, mistakes: 0, hits: 0, missed: [], drag: null, press: null,
     time: SHOOT_TIME, raf: 0, last: 0, spawnIn: 0, over: false, mute: store.get('pt-rush-mute', false),
   };
   shootNewTask();
@@ -3049,15 +3048,21 @@ function shootOver() {
     </div>`;
 }
 
-// Управление: палец на поле — танк едет за ним по горизонтали; тап прямо по слову — выстрел в него
+// Управление: палец на поле — танк едет за ним по горизонтали; тап прямо по слову — выстрел в него.
+// Тап по самому танку — выстрел вверх. Чтобы не путать тап с началом движения, выстрел
+// срабатывает, когда палец отпущен быстро (до 300 мс) и почти не сдвинулся (до 14 px).
+// Если палец, нажатый на танке, повели — это движение, без выстрела.
 function shootXY(e) {
   const s = shoot, r = $('shootCv').getBoundingClientRect();
   return [(e.clientX - r.left) * (s.W / (r.width || s.W)), (e.clientY - r.top) * (s.H / (r.height || s.H))];
 }
+const shootOnTank = (x, y) => Math.abs(x - shoot.tank.x) <= 46 && y >= shoot.groundY - 50;
 function shootPointer(e) {
   const s = shoot;
   if (!s || s.over) return;
   const [x, y] = shootXY(e);
+  if (shootOnTank(x, y)) { s.press = { x, y, t: performance.now() }; return; }
+  s.press = null;
   s.tank.tx = Math.max(30, Math.min(s.W - 30, x));
   const w = s.words.find(w => Math.abs(x - w.x) <= w.w / 2 + 4 && Math.abs(y - w.y) <= w.h / 2 + 6);
   if (w) {
@@ -3076,11 +3081,19 @@ $('rushBody').addEventListener('pointerdown', e => {
 });
 $('rushBody').addEventListener('pointermove', e => {
   if (!shoot || shoot.over || shoot.drag !== e.pointerId) return;
-  const [x] = shootXY(e);
+  const [x, y] = shootXY(e);
+  if (shoot.press && Math.hypot(x - shoot.press.x, y - shoot.press.y) < 14) return;   // пока похоже на тап по танку — стоим
+  shoot.press = null;
   shoot.tank.tx = Math.max(30, Math.min(shoot.W - 30, x));
 });
 ['pointerup', 'pointercancel'].forEach(ev => $('rushBody').addEventListener(ev, e => {
-  if (shoot && shoot.drag === e.pointerId) shoot.drag = null;
+  if (!shoot || shoot.drag !== e.pointerId) return;
+  shoot.drag = null;
+  const p = shoot.press; shoot.press = null;
+  if (ev === 'pointerup' && p && !shoot.over) {
+    const [x, y] = shootXY(e);
+    if (performance.now() - p.t <= 300 && Math.hypot(x - p.x, y - p.y) < 14) shootFire();
+  }
 }));
 $('rushBody').addEventListener('click', e => {
   const b = e.target.closest('[data-shoot]');
