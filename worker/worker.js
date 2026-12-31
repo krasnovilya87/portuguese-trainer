@@ -430,9 +430,11 @@ export async function addEntry(text, env, deps = {}) {
       }
       const topic = phrases[ti];
       const item = { pt: p.pt, tl: p.tl, tr: p.tr };
+      if (p.q) Object.assign(item, { q: p.q, qtr: p.qtr, qtl: p.qtl });   // вопрос собеседника для карточки фразы
       topic.items.push(item);
       const file = `audio/ph_${pad2(ti + 1)}_${pad2(topic.items.length)}.mp3`;
       await addAudio(changes, file, p.pt, library, tts);
+      if (p.q) await addAudio(changes, `audio/phq_${pad2(ti + 1)}_${pad2(topic.items.length)}.mp3`, p.q, library, tts);
       out.phrase = { topicIndex: ti, topic: topic.title, newTopic: newTopic ? { title: topic.title, icon: topic.icon || '' } : null, item };
     }
   }
@@ -554,7 +556,9 @@ ${topicList}
     "tl": "произношение русскими буквами",
     "tr": "перевод на русский",
     "topic": "название темы",
-    "topic_icon": "один эмодзи, только для новой темы"
+    "topic_icon": "один эмодзи, только для новой темы",
+    "q": "короткая реплика собеседника на pt-BR, лучше вопрос, на которую эта фраза — естественный ответ (если фраза сама вопрос — реплика, после которой её уместно спросить)",
+    "q_ru": "перевод реплики q на русский"
   }
 }`;
 }
@@ -643,6 +647,7 @@ export function normalizeAi(ai, decks, phrases, input = '') {
   if (!oneWord && p && str(p.pt) && str(p.tr)) {
     const topic = str(p.topic).slice(0, 40) || 'Разное';
     out.phrase = { pt: str(p.pt), tl: ptToRu(str(p.pt)), tr: str(p.tr), topic, topicIcon: firstChars(str(p.topic_icon), 4) };
+    if (str(p.q)) Object.assign(out.phrase, { q: str(p.q).slice(0, 160), qtr: str(p.q_ru).slice(0, 160), qtl: ptToRu(str(p.q).slice(0, 160)) });
   }
   return out;
 }

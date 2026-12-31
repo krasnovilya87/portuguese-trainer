@@ -113,6 +113,12 @@
     background: radial-gradient(120% 90% at 50% 0%, #fbf8f1 0%, #efe9dc 100%);
   }
   .pic.num { font-size: clamp(56px, 12vh, 96px); font-weight: 750; color: var(--ink); }
+  .pic.q { flex: 0 0 auto; min-height: 34%; max-height: 58%; flex-direction: column; gap: 3px; padding: 14px 18px 12px; font-size: 16px; line-height: 1.25; text-align: center; overflow: hidden; }
+  .pic.q .q-who { font-size: 13px; color: var(--muted); }
+  .pic.q .q-pt { font-size: clamp(18px, 2.9vh, 24px); font-weight: 700; color: var(--ink); }
+  .pic.q .q-pt .spk { vertical-align: middle; }
+  .pic.q .q-tl { font-size: 14px; color: var(--muted); font-style: italic; }
+  .pic.q .q-tr { font-size: 15px; color: var(--ink); opacity: .8; }
   .pic.ai { position: relative; flex-direction: column; overflow: hidden; }
   .pic.ai.open { background: #fff; }
   .pic img { height: 100%; width: 100%; object-fit: contain; pointer-events: none; }
@@ -519,7 +525,7 @@
     <button class="menu-btn" id="goTest" data-ico="🧠">Тест</button>
     <button class="menu-btn" id="goAdd" data-ico="➕">Добавить</button>
     <button class="menu-btn hidden" id="goSync" data-ico="☁️">Включить синхронизацию</button>
-    <div class="ver">версия 2026-12-29o</div>
+    <div class="ver">версия 2026-12-31a</div>
   </div>
 
   <!-- Режим «Игра» внутри темы: Word Rush по словам, которые учишь -->
@@ -830,6 +836,15 @@ function shrinkPic(src, size = 384) {
 function picKey(c) { return keyOf(c).slice(0, 120); }
 function getPicDesc(c) { return String(store.get('pt-picdesc', {})[picKey(c)] || '').trim(); }
 // assoc === null — у карточки картинки нет (число или правка ассоциации)
+// Верх карточки фразы: вопрос собеседника, произношение, перевод и 🔊
+function renderQuestion(c) {
+  const el = $('pic');
+  el.className = 'pic q';
+  el.innerHTML = `<div class="q-who">Тебе говорят:</div>
+    <div class="q-pt">${esc(c.q)} <button class="spk" data-k="q" aria-label="Послушать вопрос">🔊</button></div>
+    ${c.qtl ? `<div class="q-tl">${esc(c.qtl)}</div>` : ''}${c.qtr ? `<div class="q-tr">${esc(c.qtr)}</div>` : ''}`;
+}
+
 function renderPic(c, emoji, assoc) {
   const el = $('pic');
   if (assoc === null) { el.className = 'pic' + (isNumber(emoji) ? ' num' : ''); el.textContent = emoji; return; }
@@ -938,6 +953,7 @@ function getAssoc(c) {
 
 // Файлы озвучки: c.a — базовое имя записи слова, c.cj — спряжения
 function clipFor(c, kind) {
+  if (kind === 'q') return c.qclip || null;
   if (kind === 'conj') return c.cj ? `audio/${c.cj}.mp3` : null;
   if (kind === 'f' && c.clip) return c.clip;
   return c.a ? `audio/${c.a}_${kind}.mp3` : null;
@@ -1028,6 +1044,7 @@ function playClip(src, text) {
 
 // Текст для озвучки: слово, пример (из <i>…</i>) или спряжение
 function speechFor(c, kind) {
+  if (kind === 'q') return c.q || '';
   if (kind === 'conj') {
     const f = conjOf(c);
     return f ? `eu ${f[0]}, você ${f[1]}, a gente ${f[2]}, eles ${f[3]}` : '';
@@ -1041,9 +1058,11 @@ function speechFor(c, kind) {
 
 // Авто-озвучка: португальское слово звучит, только когда на экране португальская сторона.
 // Когда открыта русская сторона, озвучка не играет (и прерывается, если уже шла).
-function playCurrent() {
+// У фразы с вопросом при переходе на карточку звучит вопрос собеседника, а фраза — при перевороте и по 🔊.
+function playCurrent(fromFlip) {
   const c = queue[pos];
   if (!c) return;
+  if (c.q && !fromFlip) { playClip(clipFor(c, 'q'), c.q); return; }
   const ptShown = (side === 'pt') !== flipped;
   if (ptShown) playClip(clipFor(c, 'f'), speechFor(c, 'f'));
   else stopClip();
@@ -1134,6 +1153,9 @@ function phraseCards(ti) {
   return t.items.map((it, ii) => ({
     front: it.pt, tr: it.tr, tl: it.tl, assoc: '', ex: '', pic,
     clip: `audio/ph_${pad2(ti + 1)}_${pad2(ii + 1)}.mp3`,
+    // вопрос собеседника, на который эта фраза — ответ; показывается вместо картинки
+    q: it.q || '', qtr: it.qtr || '', qtl: it.qtl || '',
+    qclip: it.q ? `audio/phq_${pad2(ti + 1)}_${pad2(ii + 1)}.mp3` : null,
   }));
 }
 
@@ -1523,7 +1545,8 @@ function render() {
   if (c !== shownCard) { shownCard = c; shownAt = performance.now(); picOpenCard = null; }
   const p = picFor(c);
   const num = isNumber(p);
-  renderPic(c, p, num || editing ? null : String(getAssoc(c) || '').trim());
+  if (c.q) renderQuestion(c);
+  else renderPic(c, p, num || editing ? null : String(getAssoc(c) || '').trim());
   const translit = num ? '' : esc(translitOf(c));
   const conj = num ? '' : conjHtml(c);
   const ex = num ? '' : exampleHtml(c, true);
@@ -1562,7 +1585,7 @@ function flip() {
   flipped = !flipped;
   editing = false; assocShown = false;
   render();
-  playCurrent();
+  playCurrent(true);
 }
 
 function goTo(newPos) {

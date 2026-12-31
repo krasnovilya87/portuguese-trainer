@@ -45,6 +45,8 @@ def jobs():
     for t, topic in enumerate(phrases, start=1):
         for i, it in enumerate(topic["items"], start=1):
             out.append((f"audio/ph_{t:02d}_{i:02d}.mp3", it["pt"]))
+            if it.get("q"):
+                out.append((f"audio/phq_{t:02d}_{i:02d}.mp3", it["q"]))
     return out
 
 
